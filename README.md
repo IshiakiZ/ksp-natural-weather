@@ -27,6 +27,14 @@ Clouds, wind, rain, snow, storms and hurricanes.
 | --- | --- |
 | <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-sunset.avif"><img alt="At sunset" src="src/NaturalWeather/img/natural-weather-sunset.webp"></picture> | <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-storm-top.avif"><img alt="Over a thunderstorm" src="src/NaturalWeather/img/natural-weather-storm-top.webp"></picture> |
 
+| Rain | Snow | Snow at night |
+| --- | --- | --- |
+| <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-rain.avif"><img alt="Rain" src="src/NaturalWeather/img/natural-weather-rain.webp"></picture> | <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-snow-day.avif"><img alt="Snow" src="src/NaturalWeather/img/natural-weather-snow-day.webp"></picture> | <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-snow-night.avif"><img alt="Snow at night" src="src/NaturalWeather/img/natural-weather-snow-night.webp"></picture> |
+
+| Fair weather | Evening |
+| --- | --- |
+| <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-fair.avif"><img alt="Fair weather" src="src/NaturalWeather/img/natural-weather-fair.webp"></picture> | <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-evening.avif"><img alt="Evening" src="src/NaturalWeather/img/natural-weather-evening.webp"></picture> |
+
 ## You need
 
 * KSP 1.12.x
