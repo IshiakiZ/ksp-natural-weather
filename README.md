@@ -1,6 +1,6 @@
 # Natural Weather
 
-Clouds, wind, rain, snow, storms and hurricanes.
+Adds real weather to KSP, so you get clouds, wind, rain, snow, storms and hurricanes.
 
 <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-clouds.avif"><img alt="Flying over clouds" src="src/NaturalWeather/img/natural-weather-clouds.webp"></picture>
 
@@ -12,14 +12,14 @@ Clouds, wind, rain, snow, storms and hurricanes.
 
 ## What it does
 
-* Clouds you can fly through, all new in 0.9.0, with shadows on the ground
-* Wind and gusts that push crafts, parachutes and smoke
-* Rain, snow, hail, fog and ice, with drops on the camera
-* Thunderstorms, with lightning that can hit your craft
-* Tornadoes, waterspouts, squall lines and hurricanes
-* Dust storms on Duna, clouds on Eve, winds on Jool
-* A forecast, a go or no go for your launch, and a weather center with maps (Alt+Y)
-* A real city's weather at the space center, if you type one in
+* You can fly through the clouds, and they put shadows on the ground (they're all new in 0.9.0)
+* Wind and gusts push your craft, your parachutes and the smoke
+* There's rain, snow, hail, fog and ice, and you get drops on the camera
+* Thunderstorms have lightning that can hit your craft
+* There are tornadoes, waterspouts, squall lines and hurricanes
+* Duna has dust storms, Eve has clouds and Jool has winds
+* You get a forecast, a go or no go for your launch, and a weather center with maps (Alt+Y)
+* If you type in a real city, the space center gets that city's weather
 
 <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-tornado.avif"><img alt="A tornado at the space center" src="src/NaturalWeather/img/natural-weather-tornado.webp"></picture>
 
@@ -39,10 +39,10 @@ Clouds, wind, rain, snow, storms and hurricanes.
 
 * KSP 1.12.x
 * [Keystone](https://github.com/IshiakiZ/ksp-keystone)
-* HarmonyKSP, if you want the wind to move crafts
-* Windows with DirectX 11 for the new clouds in 0.9.0, since there are none on a Mac or Linux
+* HarmonyKSP if you want the wind to push your craft
+* Windows with DirectX 11 if you want the new clouds in 0.9.0, because there aren't any on a Mac or Linux
 
-It goes well with [Natural Light](https://github.com/IshiakiZ/ksp-natural-light), [Natural Ocean](https://github.com/IshiakiZ/ksp-natural-ocean) and [Volumetric Explosions](https://github.com/IshiakiZ/ksp-volumetric-explosions).
+It goes really well with [Natural Light](https://github.com/IshiakiZ/ksp-natural-light), [Natural Ocean](https://github.com/IshiakiZ/ksp-natural-ocean) and [Volumetric Explosions](https://github.com/IshiakiZ/ksp-volumetric-explosions).
 
 ## Install
 
@@ -50,13 +50,13 @@ Put the `NaturalWeather` folder in `GameData`, next to `Keystone`.
 
 ## Settings
 
-Press Alt+K.
+Press Alt+K to open its page.
 
 ## Good to know
 
 * I can only test on one PC (Windows 11 with an RTX 4080 Super), so tell me how it runs on yours.
-* While its clouds are on, it hides EVE's clouds and blackrack's clouds, so turn its clouds off to see theirs.
-* If you type in a city, its name goes to Open-Meteo every 15 minutes, and nothing is sent if you don't. The weather data is by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+* While its clouds are on, it hides EVE's clouds and blackrack's clouds, so turn its clouds off if you want to see those.
+* If you type in a city, it sends the city's name to Open-Meteo every 15 minutes, and if you don't, it doesn't send anything. The weather data is by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
 
 ## Feedback
 
@@ -66,4 +66,4 @@ More in the [wiki](https://github.com/IshiakiZ/ksp-natural-weather/wiki).
 
 ## License
 
-[CC BY 4.0](LICENSE): use it, change it and share it, as long as you credit Ishiaki and link back here.
+[CC BY 4.0](LICENSE), so you can use it, change it and share it as long as you credit Ishiaki and link back here.
