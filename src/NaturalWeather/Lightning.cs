@@ -246,7 +246,7 @@ namespace NaturalWeather
             if (HighLogic.LoadedSceneIsFlight && on) Strikes(body, ut);
             if (sasBackAt > 0f && Time.time > sasBackAt) { if (sasOf != null) sasOf.ActionGroups.SetGroup(KSPActionGroup.SAS, sasWas); sasBackAt = -1f; sasOf = null; }
             lately.RemoveAll(t => Time.realtimeSinceStartup - t > 60f);
-            Report = lately.Count > 0 ? lately.Count + (lately.Count == 1 ? " flash" : " flashes") + " in the last minute" + (nearestKm >= 0f ? ", the nearest " + nearestKm.ToString("F0") + " km off" : "") + "." : "";
+            Report = lately.Count > 0 ? lately.Count + (lately.Count == 1 ? " flash" : " flashes") + " in the last minute" + (nearestKm >= 0f ? ", nearest " + nearestKm.ToString("F0") + " km" : "") : "";
         }
 
         // ---------------------------------------------------------------- when the storms flash
@@ -1177,6 +1177,47 @@ namespace NaturalWeather
             Clouds.RainSpread = w.Length > 2 ? float.Parse(w[2], inv) : 450f;
             Clouds.RainBright = w.Length > 3 ? float.Parse(w[3], inv) : 0.75f;
             return "a stroke on the cloud's base " + Clouds.StrokeBright.ToString("0.##", inv) + " times a flash within, spread over " + Clouds.StrokeSpread.ToString("0", inv) + " m; in the rain over " + Clouds.RainSpread.ToString("0", inv) + " m, " + Clouds.RainBright.ToString("0.##", inv) + " times as bright";
+        }
+        /// <summary>(For the development build: how a flash's light is shaded by the cloud between a place and the flash,
+        /// "strength depth straight within": how strong a stroke's is, how much of the cloud counted towards the flash tells, the
+        /// share of a stroke's light gone on nearly straight, how strong a flash's within cloud is. Nothing: as built
+        /// (Clouds.FlashShade); "2 1 0.25 1.5": as the night before, 2026-11-23; 0 for the first: unshaded. Development trials (Clouds.Try2): 30 leaves the light unshaded, as
+        /// until 2026-11-23; 31 shades it in all cloud, where as built it is shaded in heaps and storms' towers alone; 32 shades a
+        /// flash within cloud as a stroke's, over three looks, as on the second version that night.)</summary>
+        public static string Shade(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Vector4 built = new Vector4(1.85f, 0.7f, 0.25f, 1.5f);
+            Clouds.FlashShade = new Vector4(w.Length > 0 ? float.Parse(w[0], inv) : built.x, w.Length > 1 ? float.Parse(w[1], inv) : built.y,
+                                            w.Length > 2 ? float.Parse(w[2], inv) : built.z, w.Length > 3 ? float.Parse(w[3], inv) : built.w);
+            Vector4 s = Clouds.FlashShade;
+            return "a stroke's light in cloud " + s.x.ToString("0.###", inv) + " strong, the cloud towards it counted " + s.y.ToString("0.###", inv) + " times over 40, 100 and 250 m, " + s.z.ToString("0.###", inv) + " of it gone on nearly straight; a flash's within cloud " + s.w.ToString("0.###", inv) + " strong, the cloud counted over 40 m";
+        }
+        /// <summary>(For the development build: which way a heap's surface faces a flash, for its light, "turrets lumps stroke
+        /// within": the share taken from its lumps 90 m towards a stroke, the share from its lumps 20 m towards it (the rest from
+        /// the heap without its lumps), the light a surface turned side on or away from a stroke gets and one turned away from a
+        /// flash within cloud (against 1.3 facing it). Nothing: as built (Clouds.FlashLook); "0 0.25 0.3 0.3": as the night
+        /// before, 2026-11-23.)</summary>
+        public static string Look(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Vector4 built = new Vector4(0f, 0.15f, 0.4f, 0.5f);
+            Clouds.FlashLook = new Vector4(w.Length > 0 ? float.Parse(w[0], inv) : built.x, w.Length > 1 ? float.Parse(w[1], inv) : built.y,
+                                           w.Length > 2 ? float.Parse(w[2], inv) : built.z, w.Length > 3 ? float.Parse(w[3], inv) : built.w);
+            Vector4 s = Clouds.FlashLook;
+            return "a heap faces a stroke " + s.x.ToString("0.###", inv) + " by its lumps over 90 m and " + s.y.ToString("0.###", inv) + " over 20 m, the rest by its form; turned away from a stroke " + s.z.ToString("0.###", inv) + ", from a flash within cloud " + s.w.ToString("0.###", inv) + ", against 1.3 facing it";
+        }
+        /// <summary>(For the development build: the colour of a flash's light on the clouds, "r g b". Nothing: as built
+        /// (Clouds.FlashColour); "0.75 0.8 1": as until 2026-11-23.)</summary>
+        public static string Tint(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Clouds.FlashColour = w.Length >= 3 ? new Vector3(float.Parse(w[0], inv), float.Parse(w[1], inv), float.Parse(w[2], inv)) : new Vector3(0.89f, 0.77f, 1f);
+            Vector3 c = Clouds.FlashColour;
+            return "a flash's light on the clouds " + c.x.ToString("0.###", inv) + " " + c.y.ToString("0.###", inv) + " " + c.z.ToString("0.###", inv);
         }
         static float heldFor;
         static int heldFrames;

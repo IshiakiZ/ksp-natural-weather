@@ -46,8 +46,8 @@ for which, spec in make_bundle.SHADERS.items():
     # (and every value and texture the code declares must be in the packer's own list for it: one that is not is never set by the
     # game, and reads as nothing, with no word said. So it was with the clouds' _CloudHole values for a night, 2026-10-11.)
     import re
-    declared = set(re.findall(r"^uniform \w+ (\w+);", code.decode("utf-8", "replace"), re.M))
-    listed = set(t[0] for t in spec["textures"]) | set(u[0] for u in spec.get("fragment", [])) | set(u[0] for u in spec.get("vertex", []))
+    declared = set(re.findall(r"^uniform \w+ (\w+)(?:\[\d+\])?;", code.decode("utf-8", "replace"), re.M))
+    listed = set(t[0] for t in spec["textures"]) | set(make_bundle.listed(u[0])[0] for u in spec.get("fragment", []) + spec.get("vertex", []))
     unlisted = sorted(declared - listed)
     if unlisted:
         bad += 1

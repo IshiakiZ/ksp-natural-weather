@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack one of this project's shaders into a Unity asset bundle, without the Unity editor.
 
-    python3 tools/shaderpack/make_bundle.py <KSP folder> <output file> [volume|layers|motion|enlarge|shadow|mark|shock|sundepth|lens|dnfill|farmotion|shafts|clean|veil|clouds|cloudskeep|cloudsover|cloudshade|wet|snow|blend|fargroundpoints|fargrounddraw|fargrounddepth|fargroundlights|anime]
+    python3 tools/shaderpack/make_bundle.py <KSP folder> <output file> [volume|layers|motion|enlarge|shadow|mark|shock|sundepth|lens|dnfill|farmotion|shafts|clean|veil|clouds|cloudskeep|cloudsover|cloudshade|skies|skylight|wet|snow|blend|fargroundpoints|fargrounddraw|fargrounddepth|fargroundlights|anime]
 
 Volumetric Explosions': "volume" (the default) is the smoke, "layers" what puts every patch's smoke on the screen in depth order
 (since 0.5.0; "enlarge" did it a patch at a time before, and is kept for older copies of the mod), "shadow" the shadow it throws
@@ -26,13 +26,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import glprogram
 import typetree
-from unityfile import Asset, Bundle, Reader, Writer, lz4_store
+from unityfile import Asset, Bundle, Reader, Writer, lz4_many, lz4_store
 
 OPENGL_CORE = 15
 
 # What each shader's fragment stage reads: (name, columns, is a matrix); and its textures: (name, dimensions).
 # The last texture of each is the game's own depth picture, which is not a property of the material
-# ("given": how many of the last are the game's own, where it is more than that one).
+# ("given": how many of the last are set for every shader, the game's own or the mod's (Shader.SetGlobalTexture), where it is
+# more than that one).
 VERTEX = [("unity_ObjectToWorld", 4, True), ("unity_MatrixVP", 4, True)]
 
 # What a vertex program may take from the mesh besides the position, by its GLSL name: the mesh's channel Unity reads it from,
@@ -71,8 +72,9 @@ SHADERS = {
                      ("_VolCutA", 4, False), ("_VolCutB", 4, False), ("_VolCutC", 4, False), ("_VolCutD", 4, False), ("_VolCutE", 4, False), ("_VolCutF", 4, False), ("_VolSlot", 4, False), ("_VolSunMapFrom", 4, False), ("_VolSunMapRight", 4, False), ("_VolSunMapUp", 4, False), ("_VolSunMapAlong", 4, False),
                      ("_VolWakes", 4, False), ("_VolWakeLo", 4, False), ("_VolWakeHi", 4, False)]
                     + [("_VolWake%s%d" % (part, n), 4, False) for n in range(8) for part in "ABC"]
-                    + [("unity_WorldToObject", 4, True), ("unity_MatrixV", 4, True), ("_VolQuarter", 4, False), ("_VolHole", 4, False), ("_VolHoleWay", 4, False), ("_VolFireLook", 4, False), ("_VolFireLight", 4, False), ("_VolFireShine", 4, False)],
-        "textures": [("_Volume", 3), ("_VolumeWas", 3), ("_Amount", 3), ("_AmountWas", 3), ("_Detail", 3), ("_Around", 3), ("_AroundWas", 3), ("_Flow", 3), ("_RestA", 3), ("_RestB", 3), ("_RestC", 3), ("_RestD", 3), ("_RestE", 3), ("_RestAWas", 3), ("_RestBWas", 3), ("_RestCWas", 3), ("_RestDWas", 3), ("_RestEWas", 3), ("_Turns", 3), ("_Clear", 3), ("_VolSunMap", 2), ("_CameraDepthTexture", 2)],
+                    + [("unity_WorldToObject", 4, True), ("unity_MatrixV", 4, True), ("_VolQuarter", 4, False), ("_VolHole", 4, False), ("_VolHoleWay", 4, False), ("_VolFireLook", 4, False), ("_VolFireLight", 4, False), ("_VolFireShine", 4, False), ("_VolRim", 4, False)],
+        "textures": [("_Volume", 3), ("_VolumeWas", 3), ("_Amount", 3), ("_AmountWas", 3), ("_Detail", 3), ("_Around", 3), ("_AroundWas", 3), ("_Flow", 3), ("_RestA", 3), ("_RestB", 3), ("_RestC", 3), ("_RestD", 3), ("_RestE", 3), ("_RestAWas", 3), ("_RestBWas", 3), ("_RestCWas", 3), ("_RestDWas", 3), ("_RestEWas", 3), ("_Turns", 3), ("_Clear", 3), ("_VolSunMap", 2), ("_CameraDepthTexture", 2), ("_VolBlue", 2)],
+        "given": 2,                      # (the depth picture the game's; the blue noise the mod's, set for all: Assets.LoadBlue)
         "vertex": VERTEX + [("_VolShift", 4, False)],
     },
     "mark": {
@@ -127,7 +129,7 @@ SHADERS = {
     "layers": {
         "name": "VolumetricExplosions/Layers", "path": "assets/volumetricexplosions/layers.shader", "id": 7307199000000000010, "program": 1987650010,
         "bundle": "volumetricexplosionslayers", "file": "CAB-766f6c756d65747269636c6179657273", "code": "layers.glsl",
-        "fragment": [("_ZBufferParams", 4, False), ("_VolCamera", 4, False), ("_VolLayers", 4, False), ("_VolSlots", 4, False), ("_WeatherClouds", 4, False), ("_VolHoleA", 4, False), ("_VolHoleB", 4, False), ("_VolHoleC", 4, False), ("_VolHoleSlots", 4, False), ("_VolHisClouds", 4, False), ("_VolAir", 4, False)],
+        "fragment": [("_ZBufferParams", 4, False), ("_VolCamera", 4, False), ("_VolLayers", 4, False), ("_VolSlots", 4, False), ("_WeatherClouds", 4, False), ("_VolHoleA", 4, False), ("_VolHoleB", 4, False), ("_VolHoleC", 4, False), ("_VolHoleSlots", 4, False), ("_VolHisClouds", 4, False), ("_VolAir", 4, False), ("_VolEnlarge", 4, False)],
         "textures": [("_VolAtlas", 2), ("_VolAtlasDepth", 2), ("_VolFull", 2), ("_VolFullDepth", 2), ("_CameraDepthTexture", 2), ("_WeatherCloudsPic", 2), ("_WeatherCloudsDist", 2), ("scattererReconstructedCloud", 2), ("historyDistance", 2)],
         "vertex": [("_VolSheet", 4, False)],
         "cull": 0.0,                     # a sheet over the part of the screen the smoke is on, whichever way round
@@ -150,8 +152,10 @@ SHADERS = {
                      ("_ShockC0", 4, False), ("_ShockC1", 4, False), ("_ShockC2", 4, False), ("_ShockC3", 4, False),
                      ("_ShockP0", 4, False), ("_ShockP1", 4, False), ("_ShockP2", 4, False), ("_ShockP3", 4, False),
                      ("_ShockG0", 4, False), ("_ShockG1", 4, False), ("_ShockG2", 4, False), ("_ShockG3", 4, False), ("_ShockPulse", 4, False),
-                     ("_ShockW0", 4, False), ("_ShockW1", 4, False), ("_ShockW2", 4, False), ("_ShockW3", 4, False), ("_ShockSun", 4, False), ("_ShockSunLight", 4, False), ("_ShockSky", 4, False), ("_ShockFire", 4, False)],
-        "textures": [("_VolScene", 2), ("_CameraDepthTexture", 2)],
+                     ("_ShockW0", 4, False), ("_ShockW1", 4, False), ("_ShockW2", 4, False), ("_ShockW3", 4, False), ("_ShockSun", 4, False), ("_ShockSunLight", 4, False), ("_ShockSky", 4, False), ("_ShockFire", 4, False),
+                     ("_ShockSmoke", 4, False), ("_VolCamera", 4, False), ("_VolFrontOn", 4, False)],
+        "textures": [("_VolScene", 2), ("_VolFront", 2), ("_VolFront1", 2), ("_CameraDepthTexture", 2)],
+        "given": 3,                      # (since 2026-11-23 the smoke in front, Layers' picture set for all, as the sprites read it; the depth picture the game's)
         "vertex": [("_ShockSheet", 4, False)],
         "cull": 0.0, "ztest": 8.0,       # a sheet over the whole screen; the shader works out for itself what stands in front of a front
     },
@@ -189,7 +193,8 @@ SHADERS = {
         "bundle": "keystonefarmotion", "file": "CAB-6b657973746f6e656661726d6f74696f", "code": "farmotion.glsl",
         "fragment": [("_FmLook", 4, False), ("_FmRight", 4, False), ("_FmUp", 4, False), ("_FmAhead", 4, False), ("_FmNearZ", 4, False), ("_FmFarZ", 4, False),
                      ("_FmNowX", 4, False), ("_FmNowY", 4, False), ("_FmNowW", 4, False), ("_FmWasX", 4, False), ("_FmWasY", 4, False), ("_FmWasW", 4, False),
-                     ("_FmGoesX", 4, False), ("_FmGoesY", 4, False), ("_FmGoesZ", 4, False), ("_FmSea", 4, False), ("_FmSeaAt", 4, False), ("_FmClouds", 4, False)],
+                     ("_FmGoesX", 4, False), ("_FmGoesY", 4, False), ("_FmGoesZ", 4, False), ("_FmSea", 4, False), ("_FmSeaAt", 4, False), ("_FmClouds", 4, False),
+                     ("_FmCraftA", 4, False), ("_FmCraftB", 4, False), ("_FmCraftC", 4, False), ("_FmCraftD", 4, False), ("_FmWentA", 4, False), ("_FmWentB", 4, False), ("_FmWentC", 4, False), ("_FmWentD", 4, False)],
         "textures": [("_FmFar", 2), ("_FmCloudsPic", 2), ("_FmCloudsDist", 2), ("_CameraDepthTexture", 2)],
         "vertex": [("_FmSheet", 4, False)],
         "cull": 0.0, "ztest": 8.0,
@@ -200,11 +205,11 @@ SHADERS = {
         "name": "NaturalLight/Shafts", "path": "assets/naturallight/shafts.shader", "id": 7307199000000000006, "program": 1987650006,
         "bundle": "nlshafts", "file": "CAB-6e6c7368616674730000000000000000", "code": "shafts.glsl",
         "fragment": [("_ZBufferParams", 4, False), ("_ShaftStage", 4, False), ("_ShaftSun", 4, False), ("_ShaftLook", 4, False), ("_ShaftTint", 4, False)],
-        "textures": [("_ShaftRays", 2), ("_ShaftScene", 2), ("_CameraDepthTexture", 2)],
+        "textures": [("_ShaftRays", 2), ("_ShaftScene", 2), ("_CameraDepthTexture", 2), ("scattererReconstructedCloud", 2)],
         "vertex": [("_ShaftSheet", 4, False)],
         "cull": 0.0, "ztest": 8.0,
         "blend": (1.0, 1.0),             # what it draws is added to what was there (its own pictures are wiped first)
-        "given": 2,                      # (the picture so far and how far off each pixel is: both the game's own, handed over as they are)
+        "given": 3,                      # (the picture so far and how far off each pixel is, the game's own, handed over as they are; and the clouds', set for all by the mod that draws them)
     },
     "clean": {
         "name": "NaturalLight/Clean", "path": "assets/naturallight/clean.shader", "id": 7307199000000000007, "program": 1987650007,
@@ -224,6 +229,29 @@ SHADERS = {
         "vertex": [("_VeilSheet", 4, False)],
         "cull": 0.0, "ztest": 8.0,       # a sheet over the whole screen, drawn over what is there by as much weather as there is (premultiplied)
     },
+    # The light from all round beside the Deferred mod (2026-12-28): laid on the light a camera drawn deferred gathers, in the two ways such a
+    # camera keeps it, as light itself (HDR) and as powers of a half. The more of it and of what is there already, not the two together: what
+    # is drawn by shaders Deferred does not replace has this same light from the engine by then (the game's flag shone in the rain with twice as much).
+    "skyfill": {
+        "name": "NaturalLight/SkyFill", "path": "assets/naturallight/skyfill.shader", "id": 7307199000000000031, "program": 1987650031,
+        "bundle": "nlskyfill", "file": "CAB-6e6c736b7966696c6c00000000000000", "code": "skyfill.glsl",
+        "fragment": [("_ZBufferParams", 4, False), ("_FillRed", 4, False), ("_FillGreen", 4, False), ("_FillBlue", 4, False), ("_FillRed2", 4, False), ("_FillGreen2", 4, False), ("_FillBlue2", 4, False), ("_FillLast", 4, False)],
+        "textures": [("_CameraGBufferTexture0", 2), ("_CameraGBufferTexture2", 2), ("_CameraDepthTexture", 2)],
+        "vertex": [("_FillSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 1.0, 4.0),        # the more of the two (the third: how what is drawn and what was there go together, as Unity counts: 0 the sum, 3 the less, 4 the more)
+        "given": 3,
+    },
+    "skyfilllog": {
+        "name": "NaturalLight/SkyFillLog", "path": "assets/naturallight/skyfilllog.shader", "id": 7307199000000000032, "program": 1987650032,
+        "bundle": "nlskyfilllog", "file": "CAB-6e6c736b7966696c6c6c6f6700000000", "code": "skyfill.glsl",
+        "fragment": [("_ZBufferParams", 4, False), ("_FillRed", 4, False), ("_FillGreen", 4, False), ("_FillBlue", 4, False), ("_FillRed2", 4, False), ("_FillGreen2", 4, False), ("_FillBlue2", 4, False), ("_FillLast", 4, False)],
+        "textures": [("_CameraGBufferTexture0", 2), ("_CameraGBufferTexture2", 2), ("_CameraDepthTexture", 2)],
+        "vertex": [("_FillSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 1.0, 3.0),        # the less of the two: the more light
+        "given": 3,
+    },
     # Natural Weather's clouds: "clouds" makes the noise, walks the clouds into small pictures of its own and works out their
     # shadow (all into its own pictures); "cloudskeep" takes the walk's pictures together over frames (since 2026-10-26; into
     # its own pictures too); "cloudsover" lays them on the camera's picture; "cloudshade" darkens the scene under them. (Numbers
@@ -235,6 +263,18 @@ SHADERS = {
                      ("_CloudAhead", 4, False), ("_CloudFixedX", 4, False), ("_CloudFixedY", 4, False), ("_CloudFixedZ", 4, False), ("_CloudNoise", 4, False), ("_CloudDrift", 4, False),
                      ("_CloudShell", 4, False), ("_CloudShellEased", 4, False), ("_CloudLightF", 4, False), ("_CloudLightG", 4, False), ("_CloudLightA", 4, False), ("_CloudLightE", 4, False), ("_CloudLightN", 4, False), ("_CloudLook", 4, False), ("_CloudSun", 4, False), ("_CloudSunTint", 4, False), ("_CloudMoon", 4, False), ("_CloudSky", 4, False), ("_CloudGround", 4, False),
                      ("_CloudAir", 4, False), ("_CloudAirHigh", 4, False), ("_CloudHaze", 4, False), ("_CloudFlashA", 4, False), ("_CloudFlashB", 4, False), ("_CloudFlashTint", 4, False), ("_CloudFlashDown", 4, False),
+                     ("_CloudFlashShade", 4, False),
+                     ("_CloudFlashLook", 4, False),
+                     ("_CloudLobes", 4, False),
+                     ("_CloudBase", 4, False),
+                     ("_CloudBlotch", 4, False),
+                     ("_CloudTower", 4, False),
+                     ("_CloudFarTop", 4, False),
+                     ("_CloudWisps", 4, False),
+                     ("_CloudCirrus", 4, False),
+                     ("_CloudSmall", 4, False),
+                     ("_CloudPads", 4, False),
+                     ("_CloudPadsEdge", 4, False),
                      ("_CloudHoleA", 4, False), ("_CloudHoleB", 4, False), ("_CloudHoleC", 4, False),
                      ("_CloudFieldA", 4, False), ("_CloudFieldB", 4, False), ("_CloudFieldLevA", 4, False), ("_CloudFieldLevB", 4, False), ("_CloudFieldLevC", 4, False), ("_CloudFieldLevD", 4, False),
                      ("_CloudShadowAt", 4, False), ("_CloudShadowX", 4, False), ("_CloudShadowY", 4, False), ("_CloudSunFixed", 4, False),
@@ -268,13 +308,230 @@ SHADERS = {
                      ("_CloudFixedZ", 4, False), ("_CloudPrevAt", 4, False), ("_CloudPrevRight", 4, False), ("_CloudPrevUp", 4, False),
                      ("_CloudPrevAhead", 4, False), ("_CloudJitter", 4, False), ("_CloudKeep", 4, False), ("_CloudForm", 4, False),
                      ("_CloudHeld", 4, False), ("_CloudHeldRight", 4, False), ("_CloudHeldUp", 4, False), ("_CloudHeldAhead", 4, False), ("_CloudSeeRight", 4, False),
-                     ("_CloudSeeUp", 4, False), ("_CloudSeeAhead", 4, False), ("_ZBufferParams", 4, False)],
+                     ("_CloudSeeUp", 4, False), ("_CloudSeeAhead", 4, False), ("_ZBufferParams", 4, False),
+                     # (since 2026-11-22: the flashes of lightning now and last frame, for what is kept to be lit anew where their light
+                     # has changed)
+                     ("_CloudCam", 4, False), ("_CloudFlashA", 4, False), ("_CloudFlashB", 4, False), ("_CloudFlashTint", 4, False),
+                     ("_CloudFlashDown", 4, False), ("_CloudFlashWasA", 4, False), ("_CloudFlashWasB", 4, False), ("_CloudFlashWas", 4, False)],
         # (and, since 2026-11-10, the camera's depth picture: the far camera's kept pixels leave out the walk's lines that stopped at
         # something much nearer than what each sees)
         "textures": [("_CloudNow", 2), ("_CloudNowD", 2), ("_CloudHist", 2), ("_CloudHistD", 2), ("_CameraDepthTexture", 2)],
         "vertex": [("_CloudSheet", 4, False)],
         "cull": 0.0, "ztest": 8.0,
         "blend": (1.0, 0.0),             # what it draws takes the place of what was there (its own pictures)
+    },
+    # Natural Weather's skies grown beforehand (Skies.cs, 2026-12-24): "skies" walks through them, "skiesscout" looks ahead of the walk
+    # for where any cloud can be, "skiestables" draws the tables they read (the patches of sky and the weather round the camera), and
+    # "skiesshadow" works out their shadow: seven programs of one text (the walk is two, "skies" along the lines and "skieslight" the light of what it finds; "skiesrare" and "skiesrarelight" are the same with what is seldom there). "skylight" is the light inside them, "skiesover" lays them on the
+    # picture. (All but the last into their own pictures, as the walk of "clouds".)
+    "skies": {
+        "name": "NaturalWeather/Skies", "path": "assets/naturalweather/skies.shader", "id": 7307199000000000131, "program": 1987650131,
+        "bundle": "weatherskies", "file": "CAB-77656174686572736b69657300000000", "code": "skies.glsl",
+        "replace": [("const int PART = 2;", "const int PART = 5;"),
+                    ("layout(location = 1) out vec4 SV_Target1;", "layout(location = 1) out vec4 SV_Target1;\nlayout(location = 2) out vec4 SV_Target2;\nlayout(location = 3) out vec4 SV_Target3;"),
+                    ("    SV_Target1 = b;", "    SV_Target1 = b;\n    SV_Target2 = c;\n    SV_Target3 = d;")],
+        "fragment": [("_ZBufferParams", 4, False), ("_CloudStage", 4, False), ("_CloudCam", 4, False), ("_CloudHigh", 4, False), ("_CloudRight", 4, False),
+                     ("_CloudUp", 4, False), ("_CloudAhead", 4, False), ("_CloudFixedX", 4, False), ("_CloudFixedY", 4, False), ("_CloudFixedZ", 4, False),
+                     ("_CloudNoise", 4, False), ("_CloudShell", 4, False), ("_CloudShellEased", 4, False), ("_CloudLook", 4, False), ("_CloudSun", 4, False),
+                     ("_CloudSunTint", 4, False), ("_SkyAirSun", 4, False), ("_CloudSky", 4, False), ("_CloudGround", 4, False), ("_CloudAir", 4, False),
+                     ("_CloudAirHigh", 4, False), ("_CloudHaze", 4, False), ("_CloudJitter", 4, False), ("_CloudAim", 4, False), ("_CloudShadowAt", 4, False),
+                     ("_CloudShadowX", 4, False), ("_CloudShadowY", 4, False), ("_CloudSunFixed", 4, False), ("_CloudStreets", 4, False), ("_CloudAlong", 4, False),
+                     ("_CloudFlashA", 4, False), ("_CloudFlashB", 4, False), ("_CloudFlashTint", 4, False), ("_CloudFlashDown", 4, False), ("_SkySize", 4, False),
+                     ("_SkyDrift", 4, False), ("_SkyLife", 4, False), ("_SkyKnobs", 4, False), ("_SkyLit", 4, False), ("_SkySunHere", 4, False), ("_SkyCamA", 4, False),
+                     ("_SkyCamB", 4, False), ("_SkyCamC", 4, False), ("_SkyKinds[192]", 4, False), ("_CloudEyeA", 4, False), ("_CloudEyeB", 4, False),
+                     ("_CloudEyeC", 4, False), ("_CloudEyeD", 4, False), ("_CloudShelfA", 4, False), ("_CloudShelfB", 4, False), ("_CloudShelfC", 4, False),
+                     ("_CloudTwistA", 4, False), ("_CloudTwistB", 4, False), ("_SkyStormList[200]", 4, False), ("_SkyWake[48]", 4, False), ("_SkyWakeLook", 4, False),
+                     ("_SkyLumps", 4, False), ("_SkyRow", 4, False), ("_SkyStormy", 4, False), ("_SkyReach", 4, False), ("_SkySlots", 4, False), ("_SkyOwn[4]", 4, False),
+                     ("_SkyNearAt", 4, False), ("_SkyNearX", 4, False), ("_SkyNearY", 4, False), ("_SkyNearUp", 4, False), ("_SkyShadeAt", 4, False),
+                     ("_SkyShadeX", 4, False), ("_SkyShadeY", 4, False), ("_SkyShadeMid", 4, False), ("_SkyShadeSun", 4, False), ("_AirShown", 4, False)],
+        "textures": [("_SkyShape", 3), ("_SkyInside", 3), ("_SkyLight", 3), ("_SkyNoise", 3), ("_SkyShifts", 2), ("_SkyPatchA", 2), ("_SkyPatchB", 2), ("_SkyNearA", 2), ("_SkyNearB", 2), ("_SkyNearC", 2), ("_SkyNearD", 2), ("_SkyNearE", 2), ("_SkyNearF", 2), ("_SkySlotsAt", 2), ("_SkyPlan", 2), ("_SkyScout", 2), ("_SkyScoutB", 2), ("_SkyShade", 2), ("_SkyShadeB", 2), ("_SkyShadeC", 2), ("_SkyPair", 3), ("_SkyIce", 2), ("_SkyStir", 2), ("_CloudMap", 2), ("_CloudMapB", 2), ("_CloudMapC", 2), ("_AirTable", 2), ("_CloudBlue", 2), ("_SkyFoundA", 2), ("_SkyFoundB", 2), ("_SkyFoundC", 2), ("_SkyFoundD", 2), ("_CloudShape", 3), ("_CameraDepthTexture", 2)],
+        "vertex": [("_CloudSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 0.0),             # what it draws takes the place of what was there (its own pictures)
+    },
+    "skieslight": {
+        "name": "NaturalWeather/SkiesLight", "path": "assets/naturalweather/skieslight.shader", "id": 7307199000000000139, "program": 1987650139,
+        "bundle": "weatherskieslight", "file": "CAB-77656174686572736b6965736c696768", "code": "skies.glsl",
+        "replace": [("const int PART = 2;", "const int PART = 6;")],
+        "fragment": [("_ZBufferParams", 4, False), ("_CloudStage", 4, False), ("_CloudCam", 4, False), ("_CloudHigh", 4, False), ("_CloudRight", 4, False),
+                     ("_CloudUp", 4, False), ("_CloudAhead", 4, False), ("_CloudFixedX", 4, False), ("_CloudFixedY", 4, False), ("_CloudFixedZ", 4, False),
+                     ("_CloudNoise", 4, False), ("_CloudShell", 4, False), ("_CloudShellEased", 4, False), ("_CloudLook", 4, False), ("_CloudSun", 4, False),
+                     ("_CloudSunTint", 4, False), ("_SkyAirSun", 4, False), ("_CloudSky", 4, False), ("_CloudGround", 4, False), ("_CloudAir", 4, False),
+                     ("_CloudAirHigh", 4, False), ("_CloudHaze", 4, False), ("_CloudJitter", 4, False), ("_CloudAim", 4, False), ("_CloudShadowAt", 4, False),
+                     ("_CloudShadowX", 4, False), ("_CloudShadowY", 4, False), ("_CloudSunFixed", 4, False), ("_CloudStreets", 4, False), ("_CloudAlong", 4, False),
+                     ("_CloudFlashA", 4, False), ("_CloudFlashB", 4, False), ("_CloudFlashTint", 4, False), ("_CloudFlashDown", 4, False), ("_SkySize", 4, False),
+                     ("_SkyDrift", 4, False), ("_SkyLife", 4, False), ("_SkyKnobs", 4, False), ("_SkyLit", 4, False), ("_SkySunHere", 4, False), ("_SkyCamA", 4, False),
+                     ("_SkyCamB", 4, False), ("_SkyCamC", 4, False), ("_SkyKinds[192]", 4, False), ("_CloudEyeA", 4, False), ("_CloudEyeB", 4, False),
+                     ("_CloudEyeC", 4, False), ("_CloudEyeD", 4, False), ("_CloudShelfA", 4, False), ("_CloudShelfB", 4, False), ("_CloudShelfC", 4, False),
+                     ("_CloudTwistA", 4, False), ("_CloudTwistB", 4, False), ("_SkyStormList[200]", 4, False), ("_SkyWake[48]", 4, False), ("_SkyWakeLook", 4, False),
+                     ("_SkyLumps", 4, False), ("_SkyRow", 4, False), ("_SkyStormy", 4, False), ("_SkyReach", 4, False), ("_SkySlots", 4, False), ("_SkyOwn[4]", 4, False),
+                     ("_SkyNearAt", 4, False), ("_SkyNearX", 4, False), ("_SkyNearY", 4, False), ("_SkyNearUp", 4, False), ("_SkyShadeAt", 4, False),
+                     ("_SkyShadeX", 4, False), ("_SkyShadeY", 4, False), ("_SkyShadeMid", 4, False), ("_SkyShadeSun", 4, False), ("_AirShown", 4, False)],
+        "textures": [("_SkyShape", 3), ("_SkyInside", 3), ("_SkyLight", 3), ("_SkyNoise", 3), ("_SkyShifts", 2), ("_SkyPatchA", 2), ("_SkyPatchB", 2), ("_SkyNearA", 2), ("_SkyNearB", 2), ("_SkyNearC", 2), ("_SkyNearD", 2), ("_SkyNearE", 2), ("_SkyNearF", 2), ("_SkySlotsAt", 2), ("_SkyPlan", 2), ("_SkyScout", 2), ("_SkyScoutB", 2), ("_SkyShade", 2), ("_SkyShadeB", 2), ("_SkyShadeC", 2), ("_SkyPair", 3), ("_SkyIce", 2), ("_SkyStir", 2), ("_CloudMap", 2), ("_CloudMapB", 2), ("_CloudMapC", 2), ("_AirTable", 2), ("_CloudBlue", 2), ("_SkyFoundA", 2), ("_SkyFoundB", 2), ("_SkyFoundC", 2), ("_SkyFoundD", 2), ("_CloudShape", 3), ("_CameraDepthTexture", 2)],
+        "vertex": [("_CloudSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 0.0),             # what it draws takes the place of what was there (its own pictures)
+    },
+    "skiesrare": {
+        "name": "NaturalWeather/SkiesRare", "path": "assets/naturalweather/skiesrare.shader", "id": 7307199000000000137, "program": 1987650137,
+        "bundle": "weatherskiesrare", "file": "CAB-77656174686572736b69657372617265", "code": "skies.glsl",
+        "replace": [("const int PART = 2;", "const int PART = 5;"),
+                    ("layout(location = 1) out vec4 SV_Target1;", "layout(location = 1) out vec4 SV_Target1;\nlayout(location = 2) out vec4 SV_Target2;\nlayout(location = 3) out vec4 SV_Target3;"),
+                    ("    SV_Target1 = b;", "    SV_Target1 = b;\n    SV_Target2 = c;\n    SV_Target3 = d;"),
+                    ("const bool RARE = false;", "const bool RARE = true;")],
+        "fragment": [("_ZBufferParams", 4, False), ("_CloudStage", 4, False), ("_CloudCam", 4, False), ("_CloudHigh", 4, False), ("_CloudRight", 4, False),
+                     ("_CloudUp", 4, False), ("_CloudAhead", 4, False), ("_CloudFixedX", 4, False), ("_CloudFixedY", 4, False), ("_CloudFixedZ", 4, False),
+                     ("_CloudNoise", 4, False), ("_CloudShell", 4, False), ("_CloudShellEased", 4, False), ("_CloudLook", 4, False), ("_CloudSun", 4, False),
+                     ("_CloudSunTint", 4, False), ("_SkyAirSun", 4, False), ("_CloudSky", 4, False), ("_CloudGround", 4, False), ("_CloudAir", 4, False),
+                     ("_CloudAirHigh", 4, False), ("_CloudHaze", 4, False), ("_CloudJitter", 4, False), ("_CloudAim", 4, False), ("_CloudShadowAt", 4, False),
+                     ("_CloudShadowX", 4, False), ("_CloudShadowY", 4, False), ("_CloudSunFixed", 4, False), ("_CloudStreets", 4, False), ("_CloudAlong", 4, False),
+                     ("_CloudFlashA", 4, False), ("_CloudFlashB", 4, False), ("_CloudFlashTint", 4, False), ("_CloudFlashDown", 4, False), ("_SkySize", 4, False),
+                     ("_SkyDrift", 4, False), ("_SkyLife", 4, False), ("_SkyKnobs", 4, False), ("_SkyLit", 4, False), ("_SkySunHere", 4, False), ("_SkyCamA", 4, False),
+                     ("_SkyCamB", 4, False), ("_SkyCamC", 4, False), ("_SkyKinds[192]", 4, False), ("_CloudEyeA", 4, False), ("_CloudEyeB", 4, False),
+                     ("_CloudEyeC", 4, False), ("_CloudEyeD", 4, False), ("_CloudShelfA", 4, False), ("_CloudShelfB", 4, False), ("_CloudShelfC", 4, False),
+                     ("_CloudTwistA", 4, False), ("_CloudTwistB", 4, False), ("_SkyStormList[200]", 4, False), ("_SkyWake[48]", 4, False), ("_SkyWakeLook", 4, False),
+                     ("_SkyLumps", 4, False), ("_SkyRow", 4, False), ("_SkyStormy", 4, False), ("_SkyReach", 4, False), ("_SkySlots", 4, False), ("_SkyOwn[4]", 4, False),
+                     ("_SkyNearAt", 4, False), ("_SkyNearX", 4, False), ("_SkyNearY", 4, False), ("_SkyNearUp", 4, False), ("_SkyShadeAt", 4, False),
+                     ("_SkyShadeX", 4, False), ("_SkyShadeY", 4, False), ("_SkyShadeMid", 4, False), ("_SkyShadeSun", 4, False), ("_AirShown", 4, False)],
+        "textures": [("_SkyShape", 3), ("_SkyInside", 3), ("_SkyLight", 3), ("_SkyNoise", 3), ("_SkyShifts", 2), ("_SkyPatchA", 2), ("_SkyPatchB", 2), ("_SkyNearA", 2), ("_SkyNearB", 2), ("_SkyNearC", 2), ("_SkyNearD", 2), ("_SkyNearE", 2), ("_SkyNearF", 2), ("_SkySlotsAt", 2), ("_SkyPlan", 2), ("_SkyScout", 2), ("_SkyScoutB", 2), ("_SkyShade", 2), ("_SkyShadeB", 2), ("_SkyShadeC", 2), ("_SkyPair", 3), ("_SkyIce", 2), ("_SkyStir", 2), ("_CloudMap", 2), ("_CloudMapB", 2), ("_CloudMapC", 2), ("_AirTable", 2), ("_CloudBlue", 2), ("_SkyFoundA", 2), ("_SkyFoundB", 2), ("_SkyFoundC", 2), ("_SkyFoundD", 2), ("_CloudShape", 3), ("_CameraDepthTexture", 2)],
+        "vertex": [("_CloudSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 0.0),             # what it draws takes the place of what was there (its own pictures)
+    },
+    "skiesrarelight": {
+        "name": "NaturalWeather/SkiesRareLight", "path": "assets/naturalweather/skiesrarelight.shader", "id": 7307199000000000140, "program": 1987650140,
+        "bundle": "weatherskiesrarelight", "file": "CAB-77656174686572736b69657372617265", "code": "skies.glsl",
+        "replace": [("const int PART = 2;", "const int PART = 6;"),
+                    ("const bool RARE = false;", "const bool RARE = true;")],
+        "fragment": [("_ZBufferParams", 4, False), ("_CloudStage", 4, False), ("_CloudCam", 4, False), ("_CloudHigh", 4, False), ("_CloudRight", 4, False),
+                     ("_CloudUp", 4, False), ("_CloudAhead", 4, False), ("_CloudFixedX", 4, False), ("_CloudFixedY", 4, False), ("_CloudFixedZ", 4, False),
+                     ("_CloudNoise", 4, False), ("_CloudShell", 4, False), ("_CloudShellEased", 4, False), ("_CloudLook", 4, False), ("_CloudSun", 4, False),
+                     ("_CloudSunTint", 4, False), ("_SkyAirSun", 4, False), ("_CloudSky", 4, False), ("_CloudGround", 4, False), ("_CloudAir", 4, False),
+                     ("_CloudAirHigh", 4, False), ("_CloudHaze", 4, False), ("_CloudJitter", 4, False), ("_CloudAim", 4, False), ("_CloudShadowAt", 4, False),
+                     ("_CloudShadowX", 4, False), ("_CloudShadowY", 4, False), ("_CloudSunFixed", 4, False), ("_CloudStreets", 4, False), ("_CloudAlong", 4, False),
+                     ("_CloudFlashA", 4, False), ("_CloudFlashB", 4, False), ("_CloudFlashTint", 4, False), ("_CloudFlashDown", 4, False), ("_SkySize", 4, False),
+                     ("_SkyDrift", 4, False), ("_SkyLife", 4, False), ("_SkyKnobs", 4, False), ("_SkyLit", 4, False), ("_SkySunHere", 4, False), ("_SkyCamA", 4, False),
+                     ("_SkyCamB", 4, False), ("_SkyCamC", 4, False), ("_SkyKinds[192]", 4, False), ("_CloudEyeA", 4, False), ("_CloudEyeB", 4, False),
+                     ("_CloudEyeC", 4, False), ("_CloudEyeD", 4, False), ("_CloudShelfA", 4, False), ("_CloudShelfB", 4, False), ("_CloudShelfC", 4, False),
+                     ("_CloudTwistA", 4, False), ("_CloudTwistB", 4, False), ("_SkyStormList[200]", 4, False), ("_SkyWake[48]", 4, False), ("_SkyWakeLook", 4, False),
+                     ("_SkyLumps", 4, False), ("_SkyRow", 4, False), ("_SkyStormy", 4, False), ("_SkyReach", 4, False), ("_SkySlots", 4, False), ("_SkyOwn[4]", 4, False),
+                     ("_SkyNearAt", 4, False), ("_SkyNearX", 4, False), ("_SkyNearY", 4, False), ("_SkyNearUp", 4, False), ("_SkyShadeAt", 4, False),
+                     ("_SkyShadeX", 4, False), ("_SkyShadeY", 4, False), ("_SkyShadeMid", 4, False), ("_SkyShadeSun", 4, False), ("_AirShown", 4, False)],
+        "textures": [("_SkyShape", 3), ("_SkyInside", 3), ("_SkyLight", 3), ("_SkyNoise", 3), ("_SkyShifts", 2), ("_SkyPatchA", 2), ("_SkyPatchB", 2), ("_SkyNearA", 2), ("_SkyNearB", 2), ("_SkyNearC", 2), ("_SkyNearD", 2), ("_SkyNearE", 2), ("_SkyNearF", 2), ("_SkySlotsAt", 2), ("_SkyPlan", 2), ("_SkyScout", 2), ("_SkyScoutB", 2), ("_SkyShade", 2), ("_SkyShadeB", 2), ("_SkyShadeC", 2), ("_SkyPair", 3), ("_SkyIce", 2), ("_SkyStir", 2), ("_CloudMap", 2), ("_CloudMapB", 2), ("_CloudMapC", 2), ("_AirTable", 2), ("_CloudBlue", 2), ("_SkyFoundA", 2), ("_SkyFoundB", 2), ("_SkyFoundC", 2), ("_SkyFoundD", 2), ("_CloudShape", 3), ("_CameraDepthTexture", 2)],
+        "vertex": [("_CloudSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 0.0),             # what it draws takes the place of what was there (its own pictures)
+    },
+    "skiesscout": {
+        "name": "NaturalWeather/SkiesScout", "path": "assets/naturalweather/skiesscout.shader", "id": 7307199000000000134, "program": 1987650134,
+        "bundle": "weatherskiesscout", "file": "CAB-77656174686572736b69657373636f75", "code": "skies.glsl",
+        "replace": [("const int PART = 2;", "const int PART = 1;")],
+        "fragment": [("_ZBufferParams", 4, False), ("_CloudStage", 4, False), ("_CloudCam", 4, False), ("_CloudHigh", 4, False), ("_CloudRight", 4, False),
+                     ("_CloudUp", 4, False), ("_CloudAhead", 4, False), ("_CloudFixedX", 4, False), ("_CloudFixedY", 4, False), ("_CloudFixedZ", 4, False),
+                     ("_CloudNoise", 4, False), ("_CloudShell", 4, False), ("_CloudShellEased", 4, False), ("_CloudLook", 4, False), ("_CloudSun", 4, False),
+                     ("_CloudSunTint", 4, False), ("_SkyAirSun", 4, False), ("_CloudSky", 4, False), ("_CloudGround", 4, False), ("_CloudAir", 4, False),
+                     ("_CloudAirHigh", 4, False), ("_CloudHaze", 4, False), ("_CloudJitter", 4, False), ("_CloudAim", 4, False), ("_CloudShadowAt", 4, False),
+                     ("_CloudShadowX", 4, False), ("_CloudShadowY", 4, False), ("_CloudSunFixed", 4, False), ("_CloudStreets", 4, False), ("_CloudAlong", 4, False),
+                     ("_CloudFlashA", 4, False), ("_CloudFlashB", 4, False), ("_CloudFlashTint", 4, False), ("_CloudFlashDown", 4, False), ("_SkySize", 4, False),
+                     ("_SkyDrift", 4, False), ("_SkyLife", 4, False), ("_SkyKnobs", 4, False), ("_SkyLit", 4, False), ("_SkySunHere", 4, False), ("_SkyCamA", 4, False),
+                     ("_SkyCamB", 4, False), ("_SkyCamC", 4, False), ("_SkyKinds[192]", 4, False), ("_CloudEyeA", 4, False), ("_CloudEyeB", 4, False),
+                     ("_CloudEyeC", 4, False), ("_CloudEyeD", 4, False), ("_CloudShelfA", 4, False), ("_CloudShelfB", 4, False), ("_CloudShelfC", 4, False),
+                     ("_CloudTwistA", 4, False), ("_CloudTwistB", 4, False), ("_SkyStormList[200]", 4, False), ("_SkyWake[48]", 4, False), ("_SkyWakeLook", 4, False),
+                     ("_SkyLumps", 4, False), ("_SkyRow", 4, False), ("_SkyStormy", 4, False), ("_SkyReach", 4, False), ("_SkySlots", 4, False), ("_SkyOwn[4]", 4, False),
+                     ("_SkyNearAt", 4, False), ("_SkyNearX", 4, False), ("_SkyNearY", 4, False), ("_SkyNearUp", 4, False), ("_SkyShadeAt", 4, False),
+                     ("_SkyShadeX", 4, False), ("_SkyShadeY", 4, False), ("_SkyShadeMid", 4, False), ("_SkyShadeSun", 4, False), ("_AirShown", 4, False)],
+        "textures": [("_SkyShape", 3), ("_SkyInside", 3), ("_SkyLight", 3), ("_SkyNoise", 3), ("_SkyShifts", 2), ("_SkyPatchA", 2), ("_SkyPatchB", 2), ("_SkyNearA", 2), ("_SkyNearB", 2), ("_SkyNearC", 2), ("_SkyNearD", 2), ("_SkyNearE", 2), ("_SkyNearF", 2), ("_SkySlotsAt", 2), ("_SkyPlan", 2), ("_SkyScout", 2), ("_SkyScoutB", 2), ("_SkyShade", 2), ("_SkyShadeB", 2), ("_SkyShadeC", 2), ("_SkyPair", 3), ("_SkyIce", 2), ("_SkyStir", 2), ("_CloudMap", 2), ("_CloudMapB", 2), ("_CloudMapC", 2), ("_AirTable", 2), ("_CloudBlue", 2), ("_SkyFoundA", 2), ("_SkyFoundB", 2), ("_SkyFoundC", 2), ("_SkyFoundD", 2), ("_CloudShape", 3), ("_CameraDepthTexture", 2)],
+        "vertex": [("_CloudSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 0.0),             # what it draws takes the place of what was there (its own pictures)
+    },
+    "skiestables": {
+        "name": "NaturalWeather/SkiesTables", "path": "assets/naturalweather/skiestables.shader", "id": 7307199000000000135, "program": 1987650135,
+        "bundle": "weatherskiestables", "file": "CAB-77656174686572736b6965737461626c", "code": "skies.glsl",
+        "replace": [("const int PART = 2;", "const int PART = 3;"),
+                    ("layout(location = 1) out vec4 SV_Target1;", "layout(location = 1) out vec4 SV_Target1;\nlayout(location = 2) out vec4 SV_Target2;\nlayout(location = 3) out vec4 SV_Target3;"),
+                    ("    SV_Target1 = b;", "    SV_Target1 = b;\n    SV_Target2 = c;\n    SV_Target3 = d;")],
+        "fragment": [("_ZBufferParams", 4, False), ("_CloudStage", 4, False), ("_CloudCam", 4, False), ("_CloudHigh", 4, False), ("_CloudRight", 4, False),
+                     ("_CloudUp", 4, False), ("_CloudAhead", 4, False), ("_CloudFixedX", 4, False), ("_CloudFixedY", 4, False), ("_CloudFixedZ", 4, False),
+                     ("_CloudNoise", 4, False), ("_CloudShell", 4, False), ("_CloudShellEased", 4, False), ("_CloudLook", 4, False), ("_CloudSun", 4, False),
+                     ("_CloudSunTint", 4, False), ("_SkyAirSun", 4, False), ("_CloudSky", 4, False), ("_CloudGround", 4, False), ("_CloudAir", 4, False),
+                     ("_CloudAirHigh", 4, False), ("_CloudHaze", 4, False), ("_CloudJitter", 4, False), ("_CloudAim", 4, False), ("_CloudShadowAt", 4, False),
+                     ("_CloudShadowX", 4, False), ("_CloudShadowY", 4, False), ("_CloudSunFixed", 4, False), ("_CloudStreets", 4, False), ("_CloudAlong", 4, False),
+                     ("_CloudFlashA", 4, False), ("_CloudFlashB", 4, False), ("_CloudFlashTint", 4, False), ("_CloudFlashDown", 4, False), ("_SkySize", 4, False),
+                     ("_SkyDrift", 4, False), ("_SkyLife", 4, False), ("_SkyKnobs", 4, False), ("_SkyLit", 4, False), ("_SkySunHere", 4, False), ("_SkyCamA", 4, False),
+                     ("_SkyCamB", 4, False), ("_SkyCamC", 4, False), ("_SkyKinds[192]", 4, False), ("_CloudEyeA", 4, False), ("_CloudEyeB", 4, False),
+                     ("_CloudEyeC", 4, False), ("_CloudEyeD", 4, False), ("_CloudShelfA", 4, False), ("_CloudShelfB", 4, False), ("_CloudShelfC", 4, False),
+                     ("_CloudTwistA", 4, False), ("_CloudTwistB", 4, False), ("_SkyStormList[200]", 4, False), ("_SkyWake[48]", 4, False), ("_SkyWakeLook", 4, False),
+                     ("_SkyLumps", 4, False), ("_SkyRow", 4, False), ("_SkyStormy", 4, False), ("_SkyReach", 4, False), ("_SkySlots", 4, False), ("_SkyOwn[4]", 4, False),
+                     ("_SkyNearAt", 4, False), ("_SkyNearX", 4, False), ("_SkyNearY", 4, False), ("_SkyNearUp", 4, False), ("_SkyShadeAt", 4, False),
+                     ("_SkyShadeX", 4, False), ("_SkyShadeY", 4, False), ("_SkyShadeMid", 4, False), ("_SkyShadeSun", 4, False), ("_AirShown", 4, False)],
+        "textures": [("_SkyShape", 3), ("_SkyInside", 3), ("_SkyLight", 3), ("_SkyNoise", 3), ("_SkyShifts", 2), ("_SkyPatchA", 2), ("_SkyPatchB", 2), ("_SkyNearA", 2), ("_SkyNearB", 2), ("_SkyNearC", 2), ("_SkyNearD", 2), ("_SkyNearE", 2), ("_SkyNearF", 2), ("_SkySlotsAt", 2), ("_SkyPlan", 2), ("_SkyScout", 2), ("_SkyScoutB", 2), ("_SkyShade", 2), ("_SkyShadeB", 2), ("_SkyShadeC", 2), ("_SkyPair", 3), ("_SkyIce", 2), ("_SkyStir", 2), ("_CloudMap", 2), ("_CloudMapB", 2), ("_CloudMapC", 2), ("_AirTable", 2), ("_CloudBlue", 2), ("_SkyFoundA", 2), ("_SkyFoundB", 2), ("_SkyFoundC", 2), ("_SkyFoundD", 2), ("_CloudShape", 3), ("_CameraDepthTexture", 2)],
+        "vertex": [("_CloudSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 0.0),             # what it draws takes the place of what was there (its own pictures)
+    },
+    "skiesshadow": {
+        "name": "NaturalWeather/SkiesShadow", "path": "assets/naturalweather/skiesshadow.shader", "id": 7307199000000000136, "program": 1987650136,
+        "bundle": "weatherskiesshadow", "file": "CAB-77656174686572736b69657373686164", "code": "skies.glsl",
+        "replace": [("const int PART = 2;", "const int PART = 4;"),
+                    ("layout(location = 1) out vec4 SV_Target1;", "layout(location = 1) out vec4 SV_Target1;\nlayout(location = 2) out vec4 SV_Target2;"),
+                    ("    SV_Target1 = b;", "    SV_Target1 = b;\n    SV_Target2 = pastThem;")],
+        "fragment": [("_ZBufferParams", 4, False), ("_CloudStage", 4, False), ("_CloudCam", 4, False), ("_CloudHigh", 4, False), ("_CloudRight", 4, False),
+                     ("_CloudUp", 4, False), ("_CloudAhead", 4, False), ("_CloudFixedX", 4, False), ("_CloudFixedY", 4, False), ("_CloudFixedZ", 4, False),
+                     ("_CloudNoise", 4, False), ("_CloudShell", 4, False), ("_CloudShellEased", 4, False), ("_CloudLook", 4, False), ("_CloudSun", 4, False),
+                     ("_CloudSunTint", 4, False), ("_SkyAirSun", 4, False), ("_CloudSky", 4, False), ("_CloudGround", 4, False), ("_CloudAir", 4, False),
+                     ("_CloudAirHigh", 4, False), ("_CloudHaze", 4, False), ("_CloudJitter", 4, False), ("_CloudAim", 4, False), ("_CloudShadowAt", 4, False),
+                     ("_CloudShadowX", 4, False), ("_CloudShadowY", 4, False), ("_CloudSunFixed", 4, False), ("_CloudStreets", 4, False), ("_CloudAlong", 4, False),
+                     ("_CloudFlashA", 4, False), ("_CloudFlashB", 4, False), ("_CloudFlashTint", 4, False), ("_CloudFlashDown", 4, False), ("_SkySize", 4, False),
+                     ("_SkyDrift", 4, False), ("_SkyLife", 4, False), ("_SkyKnobs", 4, False), ("_SkyLit", 4, False), ("_SkySunHere", 4, False), ("_SkyCamA", 4, False),
+                     ("_SkyCamB", 4, False), ("_SkyCamC", 4, False), ("_SkyKinds[192]", 4, False), ("_CloudEyeA", 4, False), ("_CloudEyeB", 4, False),
+                     ("_CloudEyeC", 4, False), ("_CloudEyeD", 4, False), ("_CloudShelfA", 4, False), ("_CloudShelfB", 4, False), ("_CloudShelfC", 4, False),
+                     ("_CloudTwistA", 4, False), ("_CloudTwistB", 4, False), ("_SkyStormList[200]", 4, False), ("_SkyWake[48]", 4, False), ("_SkyWakeLook", 4, False),
+                     ("_SkyLumps", 4, False), ("_SkyRow", 4, False), ("_SkyStormy", 4, False), ("_SkyReach", 4, False), ("_SkySlots", 4, False), ("_SkyOwn[4]", 4, False),
+                     ("_SkyNearAt", 4, False), ("_SkyNearX", 4, False), ("_SkyNearY", 4, False), ("_SkyNearUp", 4, False), ("_SkyShadeAt", 4, False),
+                     ("_SkyShadeX", 4, False), ("_SkyShadeY", 4, False), ("_SkyShadeMid", 4, False), ("_SkyShadeSun", 4, False), ("_AirShown", 4, False)],
+        "textures": [("_SkyShape", 3), ("_SkyInside", 3), ("_SkyLight", 3), ("_SkyNoise", 3), ("_SkyShifts", 2), ("_SkyPatchA", 2), ("_SkyPatchB", 2), ("_SkyNearA", 2), ("_SkyNearB", 2), ("_SkyNearC", 2), ("_SkyNearD", 2), ("_SkyNearE", 2), ("_SkyNearF", 2), ("_SkySlotsAt", 2), ("_SkyPlan", 2), ("_SkyScout", 2), ("_SkyScoutB", 2), ("_SkyShade", 2), ("_SkyShadeB", 2), ("_SkyShadeC", 2), ("_SkyPair", 3), ("_SkyIce", 2), ("_SkyStir", 2), ("_CloudMap", 2), ("_CloudMapB", 2), ("_CloudMapC", 2), ("_AirTable", 2), ("_CloudBlue", 2), ("_SkyFoundA", 2), ("_SkyFoundB", 2), ("_SkyFoundC", 2), ("_SkyFoundD", 2), ("_CloudShape", 3), ("_CameraDepthTexture", 2)],
+        "vertex": [("_CloudSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 0.0),             # what it draws takes the place of what was there (its own pictures)
+    },
+    "skylight": {
+        "name": "NaturalWeather/SkyLight", "path": "assets/naturalweather/skylight.shader", "id": 7307199000000000132, "program": 1987650132,
+        "bundle": "weatherskylight", "file": "CAB-77656174686572736b796c6967687400", "code": "skylight.glsl",
+        "fragment": [("_LightStage", 4, False), ("_LightGrid", 4, False), ("_LightLay", 4, False), ("_LightSun", 4, False), ("_LightEdge", 4, False),
+                     ("_SkySize", 4, False), ("_LightFirst", 4, False), ("_LightKindA", 4, False), ("_LightOut", 4, False)],
+        "textures": [("_SkyShape", 3), ("_SkyInside", 3), ("_LightIn", 2), ("_LightBeam", 2), ("_LightNow", 2), ("_LightWas", 2), ("_LightFar", 2), ("_SkyLight", 3)],
+        "given": 0,
+        "vertex": [("_CloudSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 0.0),             # what it draws takes the place of what was there (its own pictures)
+    },
+    # (and the skies' frames taken together: samples that go with their clouds, a text of its own since 2026-12-27)
+    "skieskeep": {
+        "name": "NaturalWeather/SkiesKeep", "path": "assets/naturalweather/skieskeep.shader", "id": 7307199000000000138, "program": 1987650138,
+        "bundle": "weatherskieskeep", "file": "CAB-77656174686572736b6965736b656570", "code": "skieskeep.glsl",
+        "fragment": [("_CloudRight", 4, False), ("_CloudAhead", 4, False), ("_CloudFixedX", 4, False), ("_CloudFixedY", 4, False), ("_CloudFixedZ", 4, False),
+                     ("_CloudPrevAt", 4, False), ("_CloudPrevMid", 4, False), ("_CloudPrevIce", 4, False), ("_CloudTwistAt", 4, False), ("_CloudTwistUp", 4, False),
+                     ("_CloudTwistWas", 4, False), ("_CloudTwistLean", 4, False), ("_CloudCoreAt", 4, False), ("_CloudCoreWent", 4, False), ("_CloudPrevRight", 4, False),
+                     ("_CloudPrevUp", 4, False), ("_CloudPrevAhead", 4, False), ("_CloudKeep", 4, False), ("_CloudForm", 4, False), ("_CloudCam", 4, False),
+                     ("_CloudFlashA", 4, False), ("_CloudFlashB", 4, False), ("_CloudFlashTint", 4, False), ("_CloudFlashDown", 4, False), ("_CloudFlashWasA", 4, False),
+                     ("_CloudFlashWasB", 4, False), ("_CloudFlashWas", 4, False), ("_CloudStage", 4, False), ("_CloudHeld", 4, False), ("_CloudSeeRight", 4, False),
+                     ("_CloudSeeUp", 4, False), ("_CloudSeeAhead", 4, False), ("_ZBufferParams", 4, False)],
+        "textures": [("_CloudNow", 2), ("_CloudNowD", 2), ("_CloudLine", 2), ("_CloudNews", 2), ("_CloudTrust", 2), ("_CloudHist", 2), ("_CloudHistD", 2), ("_CameraDepthTexture", 2)],
+        "vertex": [("_CloudSheet", 4, False)],
+        "cull": 0.0, "ztest": 8.0,
+        "blend": (1.0, 0.0),             # what it draws takes the place of what was there (its own pictures)
+    },
+    "skiesover": {
+        "name": "NaturalWeather/SkiesOver", "path": "assets/naturalweather/skiesover.shader", "id": 7307199000000000133, "program": 1987650133,
+        "bundle": "weatherskiesover", "file": "CAB-77656174686572736b6965736f766572", "code": "skiesover.glsl",
+        "fragment": [("_ZBufferParams", 4, False), ("_CloudRight", 4, False), ("_CloudUp", 4, False), ("_CloudAhead", 4, False), ("_CloudOver", 4, False),
+                     ("_SkyShow", 4, False), ("_CloudVeilUp", 4, False), ("_WeatherVeilAir", 4, False), ("_WeatherVeilColour", 4, False), ("_WeatherVeilSun", 4, False),
+                     ("_WeatherVeilSunColour", 4, False)],
+        "textures": [("_CloudHist", 2), ("_CloudHistD", 2), ("_CameraDepthTexture", 2)],
+        "vertex": [("_CloudSheet", 4, False)],
+        # (laid over what is there by how much the cloud hides, hidden by whatever is drawn nearer than the sheet: as cloudsover)
+        "cull": 0.0, "ztest": 4.0,
     },
     # Natural Ocean's sea: a mesh moved by the waves in its vertex program, drawn solid (it writes how far off it is, so that
     # what is drawn after it, smoke and spray, goes behind the waves it is behind). (Numbers from 201 up.)
@@ -287,14 +544,15 @@ SHADERS = {
                      ("_OceanMirrorX", 4, False), ("_OceanMirrorY", 4, False), ("_OceanMirrorW", 4, False), ("_OceanAtSpot", 4, False),
                      ("_OceanHighA", 4, False), ("_OceanHighB", 4, False), ("_UnderwaterFogColor", 4, False), ("_OceanStreak", 4, False), ("_OceanStreakAt", 4, False),
                      ("_WeedUp", 4, False), ("_WeedFirst", 4, False), ("_WeedSecond", 4, False), ("_UnderLight", 4, False), ("_OceanFarZ", 4, False),
-                     ("_WeatherVeilAir", 4, False), ("_WeatherVeilColour", 4, False), ("_WeatherVeilSun", 4, False), ("_WeatherVeilSunColour", 4, False), ("_OceanRain", 4, False), ("_OceanGust", 4, False), ("_OceanDentAt", 4, False), ("_OceanDentMid", 4, False), ("_OceanDentCurl", 4, False), ("_OceanWakeAt", 4, False)],
+                     ("_WeatherVeilAir", 4, False), ("_WeatherVeilColour", 4, False), ("_WeatherVeilSun", 4, False), ("_WeatherVeilSunColour", 4, False), ("_OceanRain", 4, False), ("_OceanGust", 4, False), ("_OceanDentAt", 4, False), ("_OceanDentMid", 4, False), ("_OceanDentCurl", 4, False), ("_OceanWakeAt", 4, False),
+                     ("_AirScatter", 4, False), ("_AirHigh", 4, False), ("_AirShown", 4, False), ("_OceanAirSun", 4, False)],
         "vertex": [("unity_ObjectToWorld", 4, True), ("unity_MatrixVP", 4, True), ("_OceanMid", 4, False), ("_OceanAxisA", 4, False), ("_OceanAxisB", 4, False),
                    ("_OceanLay", 4, False), ("_OceanTwin", 4, False), ("_OceanShore", 4, False), ("_OceanMapAt", 4, False), ("_OceanWind", 4, False), ("_SeabedAtA", 4, False), ("_SeabedAtB", 4, False), ("_SeabedCell", 4, False),
                    ("_OceanHighA", 4, False), ("_OceanHighB", 4, False), ("_OceanSurfA", 4, False), ("_OceanSurfB", 4, False), ("_OceanAtSpot", 4, False),
                    ("_FoamAtA", 4, False), ("_FoamAtB", 4, False), ("_FoamTexel", 4, False), ("_FoamReach", 4, False), ("_OceanBreaks", 4, False), ("_OceanBreakHow", 4, False), ("_OceanPlunge", 4, False), ("_OceanDentAt", 4, False), ("_OceanDentMid", 4, False), ("_OceanDentCurl", 4, False), ("_OceanWakeAt", 4, False)]
                   + [("_OceanAt%d" % n, 4, False) for n in range(8)],
         # (the waves: two stacks of eight textures each, 5 being a stack of flat textures)
-        "textures": [("_OceanMoved", 5), ("_OceanSlope", 5), ("_OceanFoamMap", 2), ("_OceanLace", 2), ("_OceanMirror", 2), ("_OceanSeabed", 2), ("_OceanSurfTime", 2), ("_OceanSurfDeep", 2), ("_OceanFarDepth", 2), ("_OceanFarScene", 2), ("_OceanDent", 2), ("_OceanDentMove", 2), ("_OceanWake", 2), ("_OceanWakeMove", 2), ("_WeatherShadowMap", 2), ("_OceanScene", 2), ("_CameraDepthTexture", 2)],
+        "textures": [("_OceanMoved", 5), ("_OceanSlope", 5), ("_OceanFoamMap", 2), ("_OceanLace", 2), ("_OceanMirror", 2), ("_OceanSeabed", 2), ("_OceanSurfTime", 2), ("_OceanSurfDeep", 2), ("_OceanFarDepth", 2), ("_OceanFarScene", 2), ("_OceanDent", 2), ("_OceanDentMove", 2), ("_OceanWake", 2), ("_OceanWakeMove", 2), ("_AirTable", 2), ("_WeatherShadowMap", 2), ("_OceanScene", 2), ("_CameraDepthTexture", 2)],
         "given": 2,                      # (the picture so far and how far off each pixel of it is: the game's own, handed over as they are)
         "blend": (1.0, 0.0), "cull": 0.0, "ztest": 4.0, "zwrite": 1.0,
     },
@@ -371,9 +629,10 @@ SHADERS = {
                      ("_WetPattern", 4, False), ("_WetPatternSmall", 4, False), ("_WetRipples", 4, False), ("_WetGround", 4, False),
                      ("_WetSky", 4, False), ("_WetSun", 4, False), ("_WetGlass", 4, False),
                      ("_WetLook", 4, False), ("_WetLights", 4, False), ("_WetDropsSize", 4, False), ("_WetLastRight", 4, False), ("_WetLastUp", 4, False), ("_WetLastAhead", 4, False)],
-        "textures": [("_WetLast", 2), ("_WetLastFar", 2), ("_WetDrops", 2), ("_WetMist", 2), ("_WetSoft", 2), ("_WetScene", 2), ("_CameraDepthTexture", 2)],
-        "given": 3,                      # (the picture so far and how far off each pixel is: the game's own, handed over as they are; and the
-                                         # picture's soft copy while there are drops on the glass, set for all as they are, 2026-11-07)
+        "textures": [("_WetLast", 2), ("_WetLastFar", 2), ("_WetDrops", 2), ("_WetMist", 2), ("_WetSeen", 2), ("_WetSoft", 2), ("_WetScene", 2), ("_CameraDepthTexture", 2)],
+        "given": 4,                      # (the picture so far and how far off each pixel is: the game's own, handed over as they are; and the
+                                         # picture's soft copy while there are drops on the glass, set for all as they are, 2026-11-07; and
+                                         # the drops as seen, sharp, made the same way, 2026-11-22)
         "vertex": [],
         "cull": 0.0, "ztest": 8.0,
         "blend": (1.0, 0.0),
@@ -555,12 +814,21 @@ def pattern(ksp, bundle_name, class_id, pick):
     raise SystemExit("no pattern of class %d in %s" % (class_id, bundle_name))
 
 
+def listed(name):
+    """A parameter's name as SHADERS has it, and how many there are of it: "_SkyKinds[80]", a list of 80 vectors, is ("_SkyKinds",
+    80); a value by itself has 0, as Unity writes it. (2026-12-24, skies.glsl: the first lists of ours.)"""
+    m = re.fullmatch(r"(\w+)\[(\d+)\]", name)
+    return (m.group(1), int(m.group(2))) if m else (name, 0)
+
+
 def layout(params):
-    """Positions for a list of parameters, sixteen bytes to a vector and sixty-four to a matrix."""
+    """Positions for a list of parameters, sixteen bytes to a vector and sixty-four to a matrix: (name, numbers to a vector,
+    whether a matrix, where, how many in a list or 0)."""
     at, out = 0, []
-    for name, cols, matrix in params:
-        out.append((name, cols, matrix, at))
-        at += 64 if matrix else 16
+    for full, cols, matrix in params:
+        name, many = listed(full)
+        out.append((name, cols, matrix, at, many))
+        at += (64 if matrix else 16) * max(many, 1)
     return out, at
 
 
@@ -628,7 +896,7 @@ def build(ksp, out_path, which):
     index, index_tree, index_type = pattern(ksp, "serenity.kspexpansion", 142, lambda v: True)
     code = fixed_locations(source_of(spec), [t[0] for t in TEXTURES])
 
-    names = ["$Globals"] + [p[0] for p in FRAGMENT + VERTEX] + [t[0] for t in TEXTURES]
+    names = ["$Globals"] + [listed(p[0])[0] for p in FRAGMENT + VERTEX] + [t[0] for t in TEXTURES]
     number = {name: n for n, name in enumerate(names)}
     fragment, fragment_size = layout(FRAGMENT)
     vertex, vertex_size = layout(VERTEX)
@@ -647,9 +915,13 @@ def build(ksp, out_path, which):
     one = form["m_SubShaders"][0]["m_Passes"][0]
     one["m_NameIndices"] = [{"first": name, "second": number[name]} for name in sorted(names)]
     state = one["m_State"]
-    source, dest = spec.get("blend", (1.0, 10.0))                        # (as a rule: colour already multiplied by opacity)
-    for key, value in (("srcBlend", source), ("destBlend", dest), ("srcBlendAlpha", source), ("destBlendAlpha", dest)):
-        state["rtBlend0"][key]["val"] = value
+    source, dest, how = (*spec.get("blend", (1.0, 10.0)), 0.0)[:3]       # (as a rule: colour already multiplied by opacity)
+    # (every render target alike: the blend is the pattern's one for all, but a shader drawing to several, as spraysplat's
+    # two volumes, must add on each; p173b)
+    for rt in range(8):
+        for key, value in (("srcBlend", source), ("destBlend", dest), ("srcBlendAlpha", source), ("destBlendAlpha", dest)):
+            state["rtBlend%d" % rt][key]["val"] = value
+        for key in ("blendOp", "blendOpAlpha"): state["rtBlend%d" % rt][key]["val"] = how       # (0 their sum, 3 the less of the two, 4 the more)
     state["zWrite"]["val"] = spec.get("zwrite", 0.0)      # 1: it writes how far off it is (the sea, which is solid); as a rule nothing does
     state["zTest"]["val"] = spec.get("ztest", 8.0)       # 8, always: the shader itself stops at whatever is in front
     state["culling"]["val"] = spec.get("cull", 1.0)      # 1: draw the far faces of the box, so it still works with the camera inside
@@ -659,8 +931,8 @@ def build(ksp, out_path, which):
         out = []
         for params, size in ((fragment, fragment_size), (vertex, vertex_size)):
             out.append({"m_NameIndex": number["$Globals"],
-                        "m_MatrixParams": [{"m_NameIndex": number[n], "m_Index": at, "m_ArraySize": 0, "m_Type": 0, "m_RowCount": 4} for n, c, m, at in params if m],
-                        "m_VectorParams": [{"m_NameIndex": number[n], "m_Index": at, "m_ArraySize": 0, "m_Type": 0, "m_Dim": c} for n, c, m, at in params if not m],
+                        "m_MatrixParams": [{"m_NameIndex": number[n], "m_Index": at, "m_ArraySize": many, "m_Type": 0, "m_RowCount": 4} for n, c, m, at, many in params if m],
+                        "m_VectorParams": [{"m_NameIndex": number[n], "m_Index": at, "m_ArraySize": many, "m_Type": 0, "m_Dim": c} for n, c, m, at, many in params if not m],
                         "m_StructParams": [], "m_Size": size})
         return out
 
@@ -677,7 +949,7 @@ def build(ksp, out_path, which):
 
     # ---- the program itself
     def group(params, size):
-        return {"name": "$Globals", "size": size, "params": [{"name": n, "type": 0, "rows": 4 if m else 1, "cols": c, "matrix": 1 if m else 0, "array": 0, "index": at} for n, c, m, at in params]}
+        return {"name": "$Globals", "size": size, "params": [{"name": n, "type": 0, "rows": 4 if m else 1, "cols": c, "matrix": 1 if m else 0, "array": many, "index": at} for n, c, m, at, many in params]}
 
     first = glprogram.write_entry({"code": code, "source_map": source_map(code), "groups": [{"name": "", "size": 0, "params": []}, group(fragment, fragment_size), group(vertex, vertex_size)],
                                    "bindings": [{"name": n, "type": 0, "index": i, "extra": i, "texture": d << 1} for i, (n, d) in enumerate(TEXTURES)]})
@@ -735,16 +1007,22 @@ def write_asset(types, objects):
 
 
 def write_bundle(name, asset):
+    """One file in a bundle, in Unity's own way of keeping it small and quick to read: blocks of 128 kB, each packed by itself (LZ4; one that packing does not make smaller is kept as it is). Until 2026-12-29 one
+    block, stored: the smoke's kernels were 114 MB so, and are 25 now."""
+    blocks = [asset[k:k + 0x20000] for k in range(0, len(asset), 0x20000)]
+    stored = [(p, 3) if len(p) < len(b) else (b, 0) for b, p in zip(blocks, lz4_many(blocks))]
     info = Writer(big=True)
     info.raw(b"\0" * 16)
-    info.i32(1); info.u32(len(asset)); info.u32(len(asset)); info.u16(0x40)
+    info.i32(len(blocks))
+    for b, (p, kind) in zip(blocks, stored):
+        info.u32(len(b)); info.u32(len(p)); info.u16(kind)
     info.i32(1); info.i64(0); info.i64(len(asset)); info.u32(4); info.cstr(name)
     head = Writer(big=True)
     head.cstr("UnityFS"); head.u32(7); head.cstr("5.x.x"); head.cstr("2019.4.18f1")
     size_at = len(head.b)
     head.i64(0); head.u32(len(info.b)); head.u32(len(info.b)); head.u32(0x40)
     head.align(16)
-    out = bytearray(head.b + info.b + asset)
+    out = bytearray(head.b + info.b + b"".join(p for p, _ in stored))
     out[size_at:size_at + 8] = len(out).to_bytes(8, "big")
     return bytes(out)
 

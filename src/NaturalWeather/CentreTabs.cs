@@ -238,21 +238,21 @@ namespace NaturalWeather
         {
             var o = new StringBuilder();
             float cape = m.Cape, cin = -m.Cin;
-            string unstable = cape < 50f ? "stable: no storms from it" : cape < 1000f ? "marginally unstable" : cape < 2500f ? "moderately unstable" : cape < 3500f ? "very unstable" : "extremely unstable";
-            o.Append("<b>CAPE</b> ").Append(Mathf.RoundToInt(cape)).Append(" J/kg (").Append(unstable).Append(")");
-            if (cape >= 50f) o.Append("; <b>CIN</b> ").Append(Mathf.RoundToInt(cin)).Append(" J/kg").Append(cin > 100f ? " (a strong lid: storms need a push)" : cin > 25f ? " (some lid)" : " (little to hold storms back)");
-            if (m.Lfc > 0f) o.Append("; free convection from ").Append(((m.Lfc - m.Ground) / 1000f).ToString("F1")).Append(" km");
-            if (m.El > 0f && cape >= 50f) o.Append(", storm tops near ").Append((m.El / 1000f).ToString("F0")).Append(" km");
-            o.Append(".\n<b>Cloud base</b> of a lifted parcel (LCL) ").Append(((m.Lcl - m.Ground) / 1000f).ToString("F1")).Append(" km above the ground");
-            o.Append("; <b>freezing level</b> ").Append(m.Freeze > 0f ? (m.Freeze / 1000f).ToString("F1") + " km" : "at the ground").Append(".");
+            // (the picture's own colours, which say what each line is)
+            o.Append("<color=#ff6a5a>Temperature</color>  <color=#66d96e>Dew point</color>  Lifted air (dashed)\n\n");
+            o.Append("<b>CAPE</b> ").Append(Mathf.RoundToInt(cape)).Append(" J/kg (").Append(cape < 50f ? "stable" : cape < 1000f ? "slightly unstable" : cape < 2500f ? "unstable" : cape < 3500f ? "very unstable" : "extremely unstable").Append(")");
+            if (cape >= 50f) o.Append("\n<b>CIN</b> ").Append(Mathf.RoundToInt(cin)).Append(" J/kg").Append(cin > 100f ? " (strong lid)" : cin > 25f ? " (weak lid)" : " (no lid)");
+            if (m.El > 0f && cape >= 50f) o.Append("\n<b>Storm tops</b> ").Append((m.El / 1000f).ToString("F0")).Append(" km");
+            o.Append("\n<b>Cloud base</b> ").Append(((m.Lcl - m.Ground) / 1000f).ToString("F1")).Append(" km");
+            o.Append("\n<b>Freezing level</b> ").Append(m.Freeze > 0f ? (m.Freeze / 1000f).ToString("F1") + " km" : "ground");
             float iceLo = -1f, iceHi = -1f;
             foreach (Level l in m.Levels) if (l.Ice) { if (iceLo < 0f) iceLo = l.Z; iceHi = l.Z; }
-            if (iceLo > 0f) o.Append("\n<color=#a8d8ff><b>Icing</b> in cloud from ").Append((iceLo / 1000f).ToString("F1")).Append(" to ").Append((iceHi / 1000f).ToString("F1")).Append(" km (between 0 and -20 °C).</color>");
-            if (m.JetSpeed > 1f) o.Append("\n<b>Jet stream</b> at ").Append((m.JetH / 1000f).ToString("F0")).Append(" km, ").Append(Mathf.RoundToInt(m.JetSpeed)).Append(" m/s from ").Append(Mathf.RoundToInt(m.JetFrom).ToString("000")).Append("°.");
+            if (iceLo > 0f) o.Append("\n<color=#a8d8ff><b>Icing</b> ").Append((iceLo / 1000f).ToString("F1")).Append(" to ").Append((iceHi / 1000f).ToString("F1")).Append(" km</color>");
+            if (m.JetSpeed > 1f) o.Append("\n<b>Jet stream</b> ").Append(Mathf.RoundToInt(m.JetSpeed)).Append(" m/s at ").Append((m.JetH / 1000f).ToString("F0")).Append(" km, from ").Append(Mathf.RoundToInt(m.JetFrom).ToString("000")).Append("°");
             // (the shear of the lowest six kilometres, which says what kind of storm: under 10 m/s ordinary cells, over 20 supercells)
             Level g = m.Levels[0], six = m.Levels[Mathf.Clamp(60, 0, m.Levels.Count - 1)];
             float shear = Mathf.Sqrt((six.WindE - g.WindE) * (six.WindE - g.WindE) + (six.WindN - g.WindN) * (six.WindN - g.WindN));
-            o.Append("\n<b>Wind shear</b>, the ground to 6 km: ").Append(Mathf.RoundToInt(shear)).Append(" m/s").Append(cape >= 500f ? (shear > 20f ? " (with this CAPE: supercells, the long-lived storms with hail and tornadoes)" : shear > 10f ? " (with this CAPE: organised storms, multicells and lines)" : " (with this CAPE: short-lived single storms)") : "").Append('.');
+            o.Append("\n<b>Shear, 0 to 6 km</b> ").Append(Mathf.RoundToInt(shear)).Append(" m/s").Append(cape >= 500f ? (shear > 20f ? " (supercells)" : shear > 10f ? " (storm lines)" : " (single storms)") : "");
             return o.ToString();
         }
 
@@ -262,7 +262,6 @@ namespace NaturalWeather
         public static void Draw(World w, double lat, double lon, double ut, Rect room)
         {
             Made m = shown;
-            GUILayout.Label("<b>The air above here</b>, as a sounding is drawn (a skew-T against height): <color=#ff6a5a>temperature</color>, <color=#66d96e>dew point</color>, a parcel lifted from the ground (white dashes) and the energy storms can draw on where it is the warmer (<color=#ff9a40>CAPE</color>); the cloud, the freezing level, wind barbs by height on the right, <color=#a8d8ff>icing</color> beside them.", Host.Small);
             GUILayout.BeginHorizontal();
             Rect at = GUILayoutUtility.GetRect(Width, Height, GUILayout.Width(Width), GUILayout.Height(Height));
             if (Event.current.type == EventType.Repaint)
@@ -272,7 +271,7 @@ namespace NaturalWeather
             }
             if (m != null) foreach (WeatherMap.Label l in m.Labels) Centre.Shadowed(new Rect(at.x + l.X, at.y + l.Y - 6f, 200f, 14f), l.Text, Tag, l.Colour);
             GUILayout.Space(10f);
-            GUILayout.Label(m != null ? m.Said : "Working out the sounding...", Host.Small, GUILayout.Width(Mathf.Max(200f, room.width - Width - 20f)));
+            GUILayout.Label(m != null ? m.Said : "Loading...", Host.Small, GUILayout.Width(Mathf.Max(200f, room.width - Width - 20f)));
             GUILayout.EndHorizontal();
         }
     }
@@ -310,9 +309,9 @@ namespace NaturalWeather
         static string Way(float east, float north)
         {
             float s = Mathf.Sqrt(east * east + north * north);
-            if (s < 0.3f) return "nearly still";
+            if (s < 0.3f) return "still";
             int to = Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(east, north) * Mathf.Rad2Deg, 360f));
-            return "towards " + to.ToString("000") + "° at " + (s * 3.6f).ToString("F0") + " km/h";
+            return to.ToString("000") + "° at " + (s * 3.6f).ToString("F0") + " km/h";
         }
 
         static List<Row> Make(World w, double lat, double lon, double ut)
@@ -335,7 +334,7 @@ namespace NaturalWeather
                 }
                 var r = new Row { Where = Centre.Deg(p.Points[0].x, "N", "S") + " " + Centre.Deg(p.Points[0].y, "E", "W") + ", " + Bearing(w, lat, lon, p.Points[0].x, p.Points[0].y, out double dist), Distance = dist, Going = Way(me, mn) };
                 // (coming: if it will be much nearer than it is, not a few kilometres nearer before it turns away)
-                r.Nearest = near < Math.Min(0.8 * dist, dist - 50000.0) ? "comes within " + (near / 1000.0).ToString("F0") + " km in " + Hours(when) : near < dist - 1000.0 ? "passes far off" : "going away";
+                r.Nearest = near < Math.Min(0.8 * dist, dist - 50000.0) ? (near / 1000.0).ToString("F0") + " km away in " + Hours(when) : near < dist - 1000.0 ? "passes far away" : "moving away";
                 if (p.Kind == Synoptic.SystemKind.Low)
                 {
                     float pc = Synoptic.Pressure(w, p.Points[0].x, p.Points[0].y, ut);
@@ -350,7 +349,7 @@ namespace NaturalWeather
                     r.Kind = cat < 0 ? "Tropical depression" : cat == 0 ? "Tropical storm" : "Hurricane, category " + cat;
                     r.Strength = Mathf.RoundToInt(p.Strength[0]) + " m/s (" + Mathf.RoundToInt(p.Strength[0] * 1.94384f) + " kt), " + pc.ToString("F0") + " hPa";
                 }
-                else { r.Kind = "Squall line"; r.Strength = "strength " + Mathf.RoundToInt(p.Strength[0] * 100f) + "%"; }
+                else { r.Kind = "Squall line"; r.Strength = Mathf.RoundToInt(p.Strength[0] * 100f) + "%"; }
                 list.Add(r);
             }
             // ---- near the place: the storms within 100 km, their downbursts and tornadoes
@@ -372,11 +371,12 @@ namespace NaturalWeather
                     double d = Model.Distance(w, lat, lon, la, lo);
                     if (d < best) { best = d; when = s; }
                 }
-                r.Nearest = best < dist - 500.0 ? (best < Math.Max(c.Radius, 3000f) ? "here in " + Math.Round(when / 60.0) + " min" : "passes " + (best / 1000.0).ToString("F0") + " km off in " + Math.Round(when / 60.0) + " min") : "going away";
+                r.Nearest = best < dist - 500.0 ? (best < Math.Max(c.Radius, 3000f) ? "here in " + Math.Round(when / 60.0) + " min" : (best / 1000.0).ToString("F0") + " km away in " + Math.Round(when / 60.0) + " min") : "moving away";
                 list.Add(r);
             }
             var twisters = new List<Twister>();
-            Violent.Twisters(w, cells, ut, twisters);
+            Column over = Model.ColumnAt(w, lat, lon, ut);
+            Violent.Twisters(w, cells, ut, new Vector2(over.AE, over.AN), twisters);
             foreach (Twister t in twisters)
                 list.Add(new Row { Near = true, Kind = t.Water ? "Waterspout" : "Tornado", Where = Bearing(w, lat, lon, t.Lat, t.Lon, out double dist), Distance = dist, Strength = Mathf.RoundToInt(t.Speed) + " m/s, " + Mathf.RoundToInt(t.Core * 2f) + " m across", Going = Way(t.MoveE, t.MoveN), Nearest = "" });
             list.Sort((a, b) => a.Near != b.Near ? (a.Near ? 1 : -1) : a.Distance.CompareTo(b.Distance));
@@ -390,12 +390,11 @@ namespace NaturalWeather
         public static void Draw(World w, double lat, double lon, double ut, Rect room)
         {
             List<Row> r = rows;
-            GUILayout.Label("<b>Storms of note</b>: the world's lows, tropical cyclones and squall lines, nearest first; then the storms within 100 km of here. Where each is from here, how strong, which way it goes, and how near it will come (its path is the model's, so it will).", Host.Small);
-            if (r == null) { GUILayout.Label("Looking...", Host.Small); return; }
+            if (r == null) { GUILayout.Label("Loading...", Host.Small); return; }
             scroll = GUILayout.BeginScrollView(scroll, GUILayout.Height(room.height - 90f));
             bool nearShown = false;
             GUILayout.BeginHorizontal();
-            GUILayout.Label("<b>What</b>", Host.Small, GUILayout.Width(150f)); GUILayout.Label("<b>Where</b>", Host.Small, GUILayout.Width(230f)); GUILayout.Label("<b>How strong</b>", Host.Small, GUILayout.Width(200f)); GUILayout.Label("<b>Going</b>", Host.Small, GUILayout.Width(150f)); GUILayout.Label("<b>Here?</b>", Host.Small);
+            GUILayout.Label("<b>Storm</b>", Host.Small, GUILayout.Width(150f)); GUILayout.Label("<b>Where</b>", Host.Small, GUILayout.Width(230f)); GUILayout.Label("<b>Strength</b>", Host.Small, GUILayout.Width(200f)); GUILayout.Label("<b>Heading</b>", Host.Small, GUILayout.Width(150f)); GUILayout.Label("<b>Reaches you</b>", Host.Small);
             GUILayout.EndHorizontal();
             foreach (Row x in r)
             {
@@ -409,7 +408,7 @@ namespace NaturalWeather
                 GUILayout.Label(x.Nearest, Host.Small);
                 GUILayout.EndHorizontal();
             }
-            if (!nearShown) { GUILayout.Space(6f); GUILayout.Label("<color=#aaaaaa>No storms within 100 km.</color>", Host.Small); }
+            if (!nearShown) { GUILayout.Space(6f); GUILayout.Label("<color=#aaaaaa>No storms within 100 km</color>", Host.Small); }
             GUILayout.EndScrollView();
         }
     }

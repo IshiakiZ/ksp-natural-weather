@@ -27,11 +27,11 @@ namespace NaturalWeather
         /// Keystone: the model's atlas of the world, or clear skies where the weather is switched off. Null where another
         /// weather mod answers. For the clouds' map; what is handed back is for one thread.
         /// </summary>
-        public static Func<double, double, WeatherHere> Many(CelestialBody body, double ut)
+        public static Func<double, double, WeatherHere> Many(CelestialBody body, double ut, double calmLatitude = 0.0, double calmLongitude = 0.0, double calm = 0.0)
         {
             if (!(Keystone.Weather.Provider is Provider)) return null;
             if (!Allowed(body)) { WeatherHere clear = Keystone.Weather.Clear(body); return (latitude, longitude) => clear; }
-            var atlas = new Model.Atlas(World.Of(body), ut);
+            var atlas = new Model.Atlas(World.Of(body), ut) { CalmLatitude = calmLatitude, CalmLongitude = calmLongitude, Calm = calm };
             return atlas.At;
         }
 
@@ -59,7 +59,7 @@ namespace NaturalWeather
             Vector3 v = Model.Mean(col, alt, aboveGround);
             // (what is far smaller than the half kilometre the wind above is kept by: a storm's rising and sinking air, a
             // downburst, a tornado, worked out for this very place)
-            v += Violent.Small(w, col, lat, lon, alt, aboveGround);
+            v += Violent.Small(w, col, lat, lon, alt, aboveGround, ut);
             if (gusts) v += Gusts.At(col, lat, lon, alt, aboveGround, ut);
             return v;
         }
@@ -99,7 +99,8 @@ namespace NaturalWeather
             // every 20 m, or one standing under a heap's edge every quarter second, had the sun's light step. At most a quarter second
             // behind now.)
             float now = Time.realtimeSinceStartup;
-            Vector3d way = toSun.normalized;
+            // (of length one from here on: whoever asks may have handed the whole way to the sun, and its height is read off it)
+            Vector3d way = toSun = toSun.normalized;
             int near = -1;
             double nearest = 250000.0;
             for (int k = 0; k < shades.Length; k++)
@@ -261,6 +262,41 @@ namespace NaturalWeather
 
         public static WeatherShade Last = WeatherShade.Clear;
 
+        // (what the air itself holds at a place, kept for half a second for each two hundred metres or so)
+        struct InAir { public World W; public int La, Lo; public float At, Sun, FogTop, Sigma, Top, Soft; }
+        static readonly InAir[] inAir = new InAir[64];
+
+        /// <summary>
+        /// What is in the air itself at a place, fog, dust and what falls, for the two measures of the light among the clouds, which see the
+        /// clouds alone (Clouds.MeasuredAt, CloudsRound.At): how much of the sun comes through it, as ShadeAt has it; and how far
+        /// the light from all round is the clouds' there and not the fog's or the rain's own (1: all of it, 0: none). Without it smoke stood
+        /// in full sun in a fog that hid the pad a hundred metres off.
+        /// </summary>
+        internal static void InTheAir(CelestialBody body, double lat, double lon, double alt, out float sun, out float clear)
+        {
+            World w = World.Of(body);
+            int la = (int)Math.Round(lat * 200.0), lo = (int)Math.Round(lon * 200.0), slot = ((la * 397) ^ lo) & 63;
+            InAir k = inAir[slot];
+            float now = UnityEngine.Time.unscaledTime;
+            if (k.W != w || k.La != la || k.Lo != lo || now - k.At > 0.5f || now < k.At)
+            {
+                WeatherHere here = Model.Here(w, la / 200.0, lo / 200.0, Planetarium.GetUniversalTime());
+                float g = Mathf.Max((float)body.TerrainAltitude(la / 200.0, lo / 200.0, true), body.ocean ? 0f : -1e6f);
+                k = new InAir { W = w, La = la, Lo = lo, At = now, Sun = 1f, FogTop = here.Low.Top, Sigma = Mathf.Max(0f, 3.912f / Mathf.Max(here.Seeing, 30f) - 3.912f / 30000f), Soft = 200f };
+                if (here.Dust > 0.01f) k.Sun *= (float)Math.Exp(-3f * here.Dust);
+                if (here.Fog > 0.01f) k.Sun *= (float)Math.Exp(-2.5f * here.Fog); else k.FogTop = 1e9f;
+                // (its top, as Natural Light's veil has it)
+                bool low = here.Low.Cover > 0.05f;
+                if (here.Fog > 0.02f && here.FogDeep > 1f) { k.Top = g + Mathf.Max(4f, here.FogDeep); k.Soft = 20f; }
+                else if (low && here.Low.Kind == CloudKind.Fog) { k.Top = Mathf.Max(g + 20f, here.Low.Top); k.Soft = 20f; }
+                else if (low && here.Low.Kind == CloudKind.Dust) k.Top = Mathf.Max(g + 200f, here.Low.Top);
+                else k.Top = here.Rain > 0.005f && here.Low.Cover > 0.15f && here.Low.Base > g + 50f ? here.Low.Base : g + 1500f;
+                inAir[slot] = k;
+            }
+            sun = alt < k.FogTop ? k.Sun : 1f;
+            clear = Mathf.Exp(-150f * k.Sigma * (1f - Noise.Smooth(k.Top, k.Top + 3f * k.Soft, (float)alt)));
+        }
+
         /// <summary>How the clouds dim the sun and change the sky at a place, for a sun in the given direction (east, north, up parts).</summary>
         public static WeatherShade ShadeAt(World w, double lat, double lon, double alt, float sunE, float sunN, float sunUp, double ut)
         {
@@ -297,17 +333,27 @@ namespace NaturalWeather
             coverAbove = 1f - notCovered;
             var shade = new WeatherShade();
             shade.Sun = (float)Math.Exp(-0.75f * tauDir);
-            // (where our own clouds are drawn they dim the sun themselves, by the cloud really in the way: not twice)
             // (where our own clouds are drawn they dim the sun themselves, by the cloud really in the way above the craft: then that is
             // what gets through, and the light is not to be dimmed twice)
+            // ((2026-12-27) near the craft, that is: a place kilometres off keeps what the weather itself says of it. The launch cloud on
+            // the pad went into full sun under an overcast once the rocket was over the clouds, and a trail went dark over its
+            // whole length while the rocket was in one.)
             bool drawn = CloudsDrawing();
-            if (drawn) { shade.Sun = Noise.Clamp01(Clouds.SunThrough); shade.SunDimmed = true; }
+            if (drawn)
+            {
+                double north = (lat - Clouds.SunLat) * Deg * w.Radius, east = (lon - Clouds.SunLon) * Deg * w.Radius * Math.Cos(lat * Deg), high = 2.0 * (alt - Clouds.SunAlt);
+                float own = 1f - Noise.Smooth(1500f, 3000f, (float)Math.Sqrt(north * north + east * east + high * high));
+                shade.Sun = Mathf.Lerp(shade.Sun, Noise.Clamp01(Clouds.SunThrough), own);
+                shade.SunDimmed = true;
+            }
             // (the share of the light a layer lets through, all of it as light from the whole sky: two-stream, 1 / (1 + 0.75 tau (1 - g))
             // with cloud's g = 0.8. An overcast of stratus lets through a quarter of a clear day's light, a raincloud a tenth, a
             // thunderstorm's base a twentieth: the measured ranges are a tenth to a quarter, a twentieth to a tenth, and less)
             float through = 1f / (1f + 0.15f * tauSky);
             float spread = 1f + 3f * Math.Max(0f, sunUp);
             shade.Sky = (1f - coverAbove) + coverAbove * through * spread;
+            // (and where a closed sky of our own is drawn, by as much more or less as it is drawn brighter or darker than that: see Clouds.ByTheDeck)
+            if (drawn) shade.Sky *= Clouds.ByTheDeck(shade.Sky, shade.Sun, sunUp);
             shade.Grey = Noise.Clamp01(greyFrom);
             // dust and fog in the air itself, here
             if (here.Dust > 0.01f) { shade.Sun *= (float)Math.Exp(-3f * here.Dust); shade.Sky *= 1f - 0.3f * here.Dust; }

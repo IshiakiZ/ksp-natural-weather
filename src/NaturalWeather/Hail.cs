@@ -98,7 +98,11 @@ namespace NaturalWeather
             if (follower == null) return;
             Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
             CelestialBody body = FlightGlobals.currentMainBody;
-            bool wanted = cam != null && body != null && body.atmosphere && Weather.On && Weather.Rain && Model.Allowed(body) && !MapView.MapIsEnabled;
+            bool wanted = cam != null && body != null && body.atmosphere && Weather.On && Weather.Rain && Model.Allowed(body) && !MapView.MapIsEnabled && !Keystone.Weather.Indoors;
+            // (in a set of a mod's own the stones already falling are taken away at once: they are the world's, not the set's. Left
+            // to fall out, as when the weather clears, they hung frozen across the white studio, 2026-11-23, still drawn by the
+            // studio's camera but no longer moved on)
+            if (Keystone.Weather.Indoors) { Rain.Empty(stones); Rain.Empty(grains); }
             float hail = 0f, size = 0f, pellets = 0f;
             Vector3 wind = Vector3.zero, down = Vector3.down;
             Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
@@ -252,7 +256,7 @@ namespace NaturalWeather
                     try
                     {
                         m.breakPanels();
-                        ScreenMessages.PostScreenMessage("Hail has broken " + p.partInfo.title + ".", 5f, ScreenMessageStyle.UPPER_CENTER);
+                        ScreenMessages.PostScreenMessage("Hail broke " + p.partInfo.title, 5f, ScreenMessageStyle.UPPER_CENTER);
                         Weather.Log("hail (" + Mathf.RoundToInt(here.HailSize) + " mm) broke " + p.partInfo.title + " on " + v.GetDisplayName());
                     }
                     catch (Exception) { }

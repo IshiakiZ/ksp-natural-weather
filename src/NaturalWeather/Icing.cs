@@ -243,19 +243,17 @@ namespace NaturalWeather
             int level = ice.Mm >= 15f ? 3 : ice.Mm >= 5f ? 2 : ice.Mm >= 0.5f ? 1 : 0;
             string[] names = { "", "light", "moderate", "severe" };
             if (ice.Mm < 0.2f && !Building) Report = "";
-            else Report = "Ice on the craft: " + (ice.Mm < 1f ? ice.Mm.ToString("F1") : ice.Mm.ToString("F0")) + " mm" + (level > 0 ? " (" + names[level] + ")" : "")
-                          + (Building ? ", building " + (ice.Rate * 60f).ToString(ice.Rate * 60f < 1f ? "F2" : "F1") + " mm a minute" + (ice.Kind.Length > 0 ? " in " + ice.Kind : "") : ice.Rate < -1e-5f ? ", melting" : "") + ".";
+            else Report = "Ice " + (ice.Mm < 1f ? ice.Mm.ToString("F1") : ice.Mm.ToString("F0")) + " mm" + (level > 0 ? " (" + names[level] + ")" : "")
+                          + (Building ? ", growing" : ice.Rate < -1e-5f ? ", melting" : "");
             if (level > ice.Said)
             {
-                string words = level == 1 ? "Ice is forming on the craft" + (ice.Kind.Length > 0 ? " (" + ice.Kind + ")" : "") + "."
-                             : level == 2 ? "Moderate icing: the craft is heavier and its wings lift less."
-                             : "Severe icing: lift is falling and drag rising. Get out of the cloud, or down into warmer air.";
+                string words = level == 1 ? "Ice is forming" : level == 2 ? "Moderate icing" : "Severe icing";
                 ScreenMessages.PostScreenMessage(words, 6f, ScreenMessageStyle.UPPER_CENTER);
                 ice.Said = level;
             }
             else if (ice.Said > 0 && ice.Mm < 0.2f)
             {
-                ScreenMessages.PostScreenMessage("The ice is gone.", 4f, ScreenMessageStyle.UPPER_CENTER);
+                ScreenMessages.PostScreenMessage("Ice is gone", 4f, ScreenMessageStyle.UPPER_CENTER);
                 ice.Said = 0;
             }
             else if (level < ice.Said - 1) ice.Said = level + 1;

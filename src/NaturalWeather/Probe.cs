@@ -14,6 +14,52 @@ namespace NaturalWeather
         /// <summary>A weather held for tests (the number of one of Model.Choices), without touching the player's settings; -1 lets go.</summary>
         public static int Hold = -1;
 
+        /// <summary>What is drawn on some layers, by shader and place in the order: "10 9 31", or "-1" for all; a second part names what a renderer's own name or
+        /// its shader's must hold: "15|Decal".</summary>
+        public static string Queues(string arg)
+        {
+            string[] part = (arg ?? "").Split('|');
+            int mask = 0;
+            foreach (string w in part[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) if (int.TryParse(w, out int l)) { if (l < 0) mask = ~0; else mask |= 1 << l; }
+            string holds = part.Length > 1 ? part[1] : "";
+            var count = new System.Collections.Generic.Dictionary<string, int>(); var first = new System.Collections.Generic.Dictionary<string, string>();
+            foreach (UnityEngine.Renderer r in UnityEngine.Object.FindObjectsOfType<UnityEngine.Renderer>())
+            {
+                if (r == null || !r.enabled || (mask & (1 << r.gameObject.layer)) == 0) continue;
+                foreach (UnityEngine.Material m in r.sharedMaterials)
+                {
+                    if (m == null || m.shader == null) continue;
+                    if (holds.Length > 0 && r.name.IndexOf(holds, StringComparison.OrdinalIgnoreCase) < 0 && m.shader.name.IndexOf(holds, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    string key = m.renderQueue.ToString("0000") + " " + m.shader.name + " (layer " + r.gameObject.layer + ")";
+                    count.TryGetValue(key, out int n); count[key] = n + 1;
+                    if (n == 0) first[key] = r.name + (r.transform.parent != null ? " < " + r.transform.parent.name : "");
+                }
+            }
+            var keys = new System.Collections.Generic.List<string>(count.Keys); keys.Sort();
+            var b = new System.Text.StringBuilder();
+            foreach (string k in keys) b.Append(k).Append(" x").Append(count[k]).Append(": ").Append(first[k]).Append('\n');
+            foreach (UnityEngine.Camera c in UnityEngine.Camera.allCameras) b.Append("camera ").Append(c.name).Append(" depth ").Append(c.depth).Append(" sees ").Append(((uint)c.cullingMask).ToString("x")).Append(" from ").Append(c.nearClipPlane).Append(" to ").Append(c.farClipPlane).Append(" clears ").Append(c.clearFlags).Append(" hdr ").Append(c.allowHDR).Append(" fov ").Append(c.fieldOfView.ToString("F1")).Append(" path ").Append(c.actualRenderingPath).Append(" picks ").Append(c.depthTextureMode).Append('\n');
+            return b.ToString();
+        }
+
+        /// <summary>At the space center: its camera stood so (degrees down, degrees round, metres off), for pictures: "8 90 400".</summary>
+        public static string Center(string arg)
+        {
+            SpaceCenterCamera2 cam = UnityEngine.Object.FindObjectOfType<SpaceCenterCamera2>();
+            if (cam == null) return "not at the space center";
+            string[] w = (arg ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string[] of = { "elevationAngle", "rotationAngle", "zoom" };
+            string said = "";
+            for (int i = 0; i < of.Length; i++)
+            {
+                System.Reflection.FieldInfo f = typeof(SpaceCenterCamera2).GetField(of[i], System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (f == null) { said += of[i] + "? "; continue; }
+                if (i < w.Length && float.TryParse(w[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v)) f.SetValue(cam, v);
+                said += of[i] + " " + ((float)f.GetValue(cam)).ToString("F1") + "  ";
+            }
+            return said + "(down " + cam.elevationMin + " to " + cam.elevationMax + ", off " + cam.zoomMin + " to " + cam.zoomMax + ")";
+        }
+
         /// <summary>"on": the weather's shade given whole as each answer is worked out, unblended, as until 2026-10-25 (Provider.TestSteps); anything else eased.</summary>
         public static string ShadeSteps(string arg) { Provider.TestSteps = (arg ?? "").Trim() == "on"; return Provider.TestSteps ? "the shade given whole, in steps" : "the shade eased from answer to answer"; }
 
@@ -373,6 +419,8 @@ namespace NaturalWeather
             return sb.ToString();
         }
 
+        /// <summary>The map of the world's land and seas against the land asked again now (World.MapAgain).</summary>
+        public static string Land(string arg) => World.Of(WeatherDriver.Here()) is World w ? w.MapAgain() : "no world";
         /// <summary>(For setting one against the other: "old" makes the cover as until 2026-10-19, without the storms of the middle latitudes, the equator's clusters and the decks off west coasts; "new" as now.)</summary>
         public static string Cover(string arg) { Model.OldCover = arg != null && arg.Trim() == "old"; Model.Forget(); return Model.OldCover ? "the cover as until 2026-10-19" : "the cover with the storms, the clusters and the decks"; }
 

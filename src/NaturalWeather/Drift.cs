@@ -120,7 +120,11 @@ namespace NaturalWeather
             float want = 0f, u10 = 0f, threshold = 0f;
             Vector3 surfaceWind = Vector3.zero, up = Vector3.up;
             double ground = 0.0;
-            bool wanted = Weather.On != null && Weather.On.Value && Weather.LyingSnow != null && Weather.LyingSnow.Value && cam != null && body != null && body.atmosphere && !MapView.MapIsEnabled;
+            bool wanted = Weather.On != null && Weather.On.Value && Weather.LyingSnow != null && Weather.LyingSnow.Value && cam != null && body != null && body.atmosphere && !MapView.MapIsEnabled && !Keystone.Weather.Indoors;
+            // (in a set of a mod's own the snow already blowing are taken away at once: they are the world's, not the set's. Left
+            // to fall out, as when the weather clears, they hung frozen across the white studio, 2026-11-23, still drawn by the
+            // studio's camera but no longer moved on)
+            if (Keystone.Weather.Indoors) Rain.Empty(grains);
             Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
             if (wanted)
             {

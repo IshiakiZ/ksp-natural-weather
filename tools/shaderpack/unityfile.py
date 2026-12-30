@@ -2,6 +2,7 @@
 
 Nothing here comes from Unity's tools: the layouts are the publicly documented ones that asset viewers use.
 """
+import os
 import io
 import lzma
 import struct
@@ -116,8 +117,8 @@ def lz4_block(src, size):
                 if b != 255: break
         length += 4
         start = len(out) - offset
-        for k in range(length):
-            out.append(out[start + k])
+        if offset >= length: out += out[start:start + length]
+        else: out += (bytes(out[start:]) * (length // offset + 1))[:length]
     assert len(out) == size, (len(out), size)
     return bytes(out)
 
@@ -134,6 +135,74 @@ def lz4_store(data):
         out.append(rest)
     out += data
     return bytes(out)
+
+
+def lz4_pack(src):
+    """Pack bytes as an LZ4 block. Greedy, with a look at the next word: made for graphics programs, which are words of four bytes and much alike (Direct3D's go to a fifth). Plain Python, some megabyte a
+    second: lz4_many does several blocks at once."""
+    n = len(src)
+    out = bytearray()
+    at = i = 0                                  # (what is written ends at `at`; the search stands at i)
+    end, stop = n - 12, n - 5                   # (the format's: no match begins in the last twelve bytes, and the last five are literals)
+    long_, short = {}, {}                       # where eight bytes, and four, were seen last
+
+    def alike(a, b, had):
+        """How many bytes from a are the same as those from b, before it; `had` of them known."""
+        k, w = had, 32
+        while a + k + w <= stop and src[a + k:a + k + w] == src[b + k:b + k + w]: k += w; w = min(2 * w, 4096)
+        while w >= 1:
+            if a + k + w <= stop and src[a + k:a + k + w] == src[b + k:b + k + w]: k += w
+            else: w >>= 1
+        return k
+
+    def best(i):
+        key = src[i:i + 8]
+        j = long_.get(key, -1)
+        got = alike(i, j, 8) if j >= 0 and i - j <= 65535 else 0
+        if got < 16:
+            s = short.get(key[:4], -1)
+            if s >= 0 and s != j and i - s <= 65535:
+                g = alike(i, s, 4)
+                if g > got: return g, s
+        return got, j
+
+    def note(i):
+        key = src[i:i + 8]
+        long_[key] = short[key[:4]] = i
+
+    def run(length):
+        """What is over fifteen of a length, as the format writes it."""
+        out.extend(b"\xff" * (length // 255)); out.append(length % 255)
+
+    while i < end:
+        got, frm = best(i); note(i)
+        if got < 4: i += 4; continue
+        while got < 64 and i + 4 < end:
+            g, f = best(i + 4)
+            if g <= got + 3: break
+            i += 4; note(i); got, frm = g, f
+        while i > at and frm > 0 and src[i - 1] == src[frm - 1]: i -= 1; frm -= 1; got += 1
+        lit, more = i - at, got - 4
+        out.append(min(lit, 15) << 4 | min(more, 15))
+        if lit >= 15: run(lit - 15)
+        out += src[at:i]
+        out += (i - frm).to_bytes(2, "little")
+        if more >= 15: run(more - 15)
+        j = (i + 7) & ~3; i += got; at = i
+        while j < min(i, end): note(j); j += 8 if got > 64 else 4
+        i = (i + 3) & ~3
+    lit = n - at
+    out.append(min(lit, 15) << 4)
+    if lit >= 15: run(lit - 15)
+    out += src[at:]
+    return bytes(out)
+
+
+def lz4_many(blocks):
+    """Several blocks packed; many of them, in processes of their own."""
+    if len(blocks) < 64: return [lz4_pack(b) for b in blocks]
+    import concurrent.futures
+    with concurrent.futures.ProcessPoolExecutor(max(1, min(12, (os.cpu_count() or 4) // 2))) as pool: return list(pool.map(lz4_pack, blocks, chunksize=8))
 
 
 def unpack(data, kind, size):

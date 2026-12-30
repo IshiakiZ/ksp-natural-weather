@@ -14,7 +14,8 @@ packed into the bundles the mods look for when the game runs on Direct3D:
     src/Keystone/Shaders/lens-windows.bundle                   Keystone's lens
     src/Keystone/Shaders/farmotion-windows.bundle              Keystone's motion beyond the near camera
     src/NaturalLight/Shaders/light-windows.bundle             Natural Light's three: Shafts, Clean, Veil
-    src/NaturalWeather/Shaders/clouds-windows.bundle          Natural Weather's: Clouds (and its storm and calm copies), CloudsKeep, CloudsOver, CloudShade, Wet, Drops, Snow
+    src/NaturalWeather/Shaders/clouds-windows.bundle          Natural Weather's: Clouds (and its storm and calm copies), CloudsKeep, CloudsOver, CloudShade, Drops, Snow
+    src/NaturalWeather/Shaders/wet-windows.bundle             the rain on the camera's glass and on the ground
     src/NaturalOcean/Shaders/ocean-windows.bundle (and oceanfoam-, oceanweed-, oceanunder-)   Natural Ocean's four, one each
     src/SmoothRunning/Shaders/blend-windows.bundle            Smooth Running's frame blending
     src/CineCamera/Shaders/grade-windows.bundle               Cinema Camera's look (log curve, LUT, white balance, the cameras' tools)
@@ -43,6 +44,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "shaderpack"))
 sys.path.insert(0, HERE)
+import compute  # noqa: E402
 import d3d11  # noqa: E402
 import glprogram  # noqa: E402
 import make_bundle  # noqa: E402
@@ -58,12 +60,17 @@ BUNDLES = [
     ("src/VolumetricExplosions/Shaders/shaders-windows.bundle", ["volume", "volumerelease", "enlarge", "layers", "mark", "shock", "shadow", "motion", "carry", "sundepth", "sprite"]),
     ("src/Keystone/Shaders/lens-windows.bundle", ["lens"]),
     ("src/Keystone/Shaders/farmotion-windows.bundle", ["farmotion"]),
-    ("src/NaturalLight/Shaders/light-windows.bundle", ["shafts", "clean", "veil"]),
+    ("src/NaturalLight/Shaders/light-windows.bundle", ["shafts", "clean", "veil", "skyfill", "skyfilllog"]),
     # (and the rain's on the glass and the ground, and the drops' own picture of the water on the glass: Wet.LoadShader, 2026-10-13;
     # and the lying snow, which Snow.cs looks for in this bundle by the name NaturalWeather/Snow off OpenGL: 2026-10-19)
     # (and the second form's three copies, clouds2*, which Clouds.LoadShaders looks for by NaturalWeather/Clouds2 and its storm and
     # calm names: a development trial, 2026-10-27, drawn only when asked for)
-    ("src/NaturalWeather/Shaders/clouds-windows.bundle", ["clouds", "cloudsstorm", "cloudscalm", "clouds2", "clouds2storm", "clouds2calm", "cloudskeep", "cloudsover", "cloudshade", "wet", "drops", "snow"]),
+    ("src/NaturalWeather/Shaders/clouds-windows.bundle", ["clouds", "cloudsstorm", "cloudscalm", "clouds2", "clouds2storm", "clouds2calm", "cloudskeep", "cloudsover", "cloudshade", "drops", "snow"]),
+    # (the rain on the glass and the ground in a bundle of its own since 2026-12-27, so that a change to it does not ask for the clouds
+    # to be compiled again, which takes the better part of an hour: Wet.LoadShader)
+    ("src/NaturalWeather/Shaders/wet-windows.bundle", ["wet"]),
+    # (the skies grown beforehand and the light inside them, which Skies.Load looks for: 2026-12-24)
+    ("src/NaturalWeather/Shaders/skies-windows.bundle", ["skies", "skieslight", "skiesrare", "skiesrarelight", "skiesscout", "skiestables", "skiesshadow", "skylight", "skieskeep", "skiesover"]),
     # (Natural Ocean looks for one bundle a shader, Sea.Load: listed 2026-10-11, compiled and seen in the game that evening.
     # What Direct3D wanted of them that no rule could see is in port.py's SPECIAL and OWN.)
     ("src/NaturalOcean/Shaders/ocean-windows.bundle", ["ocean"]),
@@ -114,6 +121,12 @@ HEAVY[("clouds2", "ps")] = HEAVY[("clouds2storm", "ps")] = HEAVY[("clouds2calm",
 # run of its own in the background when the usual limits give up before the optimising is done: what it makes is kept, and taken
 # from then on, as compiled() says. "windows.py C:/KSP-test clouds minutes=150 from=2": the second try, optimising level 1.)
 MINUTES, FROM = 0, 1
+# (programs compiled in the usual time, but with flags of their own. The grown skies' walk: a line spends most of its steps in clear air,
+# and with its branches written out flat every step paid for the cloud it did not meet)
+OWN_FLAGS = {(name, "ps"): [("5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_PREFER_FLOW_CONTROL, 0)] for name in ("skies", "skieslight", "skiesrare", "skiesrarelight", "skiesscout", "skiestables", "skiesshadow")}
+# (SKIES_QUICK=1 in the environment, for tries: Direct3D's compiler told to leave the optimising to the card's driver. Seconds in place of minutes for these programs, the same pictures,
+# and the same speed within what can be measured on an NVIDIA card (d3dbench.py, 2026-12-25). What is released is made with the flags above.)
+if os.environ.get("SKIES_QUICK") == "1": OWN_FLAGS = {k: [("5_0", D3DCOMPILE_SKIP_OPTIMIZATION, 0)] for k in OWN_FLAGS}
 FLAG_NAMES = {D3DCOMPILE_SKIP_OPTIMIZATION: "no optimising", D3DCOMPILE_PREFER_FLOW_CONTROL: "branches kept",
               D3DCOMPILE_OPTIMIZATION_LEVEL3: "optimising level 3"}
 
@@ -280,7 +293,8 @@ def uses(which, stage, dxbc):
     """What one stage of a shader binds and reads, checked against what the shader is known to read (make_bundle.SHADERS, and
     Unity's own buffers as Unity lays them out): any difference stops this, rather than make a program that reads the wrong place."""
     spec = make_bundle.SHADERS[which]
-    ours = {n: (c, m) for n, c, m in spec["fragment"] + spec.get("vertex", make_bundle.VERTEX)}
+    # (each with how many there are of it: 0 a value by itself, else a list, "_SkyKinds[64]")
+    ours = {make_bundle.listed(n)[0]: (c, m, make_bundle.listed(n)[1]) for n, c, m in spec["fragment"] + spec.get("vertex", make_bundle.VERTEX)}
     shapes = dict(spec["textures"])
     buffers, bindings = reflect(dxbc)
     sizes = {b["name"]: b for b in buffers}
@@ -294,15 +308,15 @@ def uses(which, stage, dxbc):
         params = []
         for v in buffer["values"]:
             if not v["used"]: continue
-            if v["type"] != 3 or v["elements"] or v["class"] not in (0, 1, 3):
+            if v["type"] != 3 or v["class"] not in (0, 1, 3) or (v["elements"] and (b["name"] != "$Globals" or v["cols"] != 4)):
                 raise SystemExit("%s (%s): %s is not a plain number, vector or matrix of numbers" % (which, stage, v["name"]))
             matrix = v["class"] == 3
             if b["name"] == "$Globals":
                 if v["name"] not in ours: raise SystemExit("%s (%s): reads %s, which make_bundle.py does not list for it" % (which, stage, v["name"]))
-                if ours[v["name"]] != (v["cols"], matrix): raise SystemExit("%s (%s): %s is not of the shape make_bundle.py has for it" % (which, stage, v["name"]))
+                if ours[v["name"]] != (v["cols"], matrix, v["elements"]): raise SystemExit("%s (%s): %s is not of the shape make_bundle.py has for it" % (which, stage, v["name"]))
             elif UNITY[b["name"]][1].get(v["name"]) != v["offset"]:
                 raise SystemExit("%s (%s): Unity's %s is not where Unity keeps it in %s" % (which, stage, v["name"], b["name"]))
-            params.append({"name": v["name"], "type": 0, "rows": 4 if matrix else 1, "cols": v["cols"], "matrix": 1 if matrix else 0, "array": 0, "index": v["offset"]})
+            params.append({"name": v["name"], "type": 0, "rows": 4 if matrix else 1, "cols": v["cols"], "matrix": 1 if matrix else 0, "array": v["elements"], "index": v["offset"]})
         groups.append({"name": b["name"], "size": buffer["size"], "slot": b["slot"], "params": params})
     for b in sorted((b for b in bindings if b["kind"] == TEXTURE), key=lambda b: b["slot"]):
         if b["name"] not in shapes: raise SystemExit("%s (%s): reads a picture, %s, that make_bundle.py does not list for it" % (which, stage, b["name"]))
@@ -346,12 +360,13 @@ def compiled(which, compiler, device):
     out, log = {}, []
     for stage, entry in (("vs", "vert"), ("ps", "frag")):
         heavy = HEAVY.get((which, stage))
-        tries = heavy or (("4_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0), ("5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0))
+        own = OWN_FLAGS.get((which, stage))
+        tries = heavy or own or (("4_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0), ("5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0))
 
         def kept_for(model, flags):
             # (the same HLSL from the same compiler gives the same program: what was made before is taken again)
             # (the flags in the key only where they are not the usual ones: what was kept before stays good)
-            parts = (compiler.version, entry, stage + "_" + model, source) if not heavy else (compiler.version, entry, stage + "_" + model, str(flags), source)
+            parts = (compiler.version, entry, stage + "_" + model, source) if not (heavy or own) else (compiler.version, entry, stage + "_" + model, str(flags), source)
             return os.path.join(OUT, "kept", hashlib.sha256("\0".join(parts).encode()).hexdigest() + ".dxbc")
         if heavy and not MINUTES:
             # (A heavy program kept from any of its tries is taken, the first kept in the order of the tries, before any is tried
@@ -372,7 +387,7 @@ def compiled(which, compiler, device):
                     dxbc, said = compile_in_time(source.encode(), name + ".hlsl", entry, stage + "_" + model, flags, minutes)
                     said = "(%s) %s" % (flags_said(flags), said)
                 else:
-                    dxbc, said = compiler(source.encode(), name + ".hlsl", entry, stage + "_" + model)
+                    dxbc, said = compiler(source.encode(), name + ".hlsl", entry, stage + "_" + model, flags)
                 if dxbc:
                     os.makedirs(os.path.dirname(kept), exist_ok=True)
                     open(kept, "wb").write(dxbc)
@@ -418,9 +433,13 @@ def packed_shader(which, programs, pattern, number_base):
     one = form["m_SubShaders"][0]["m_Passes"][0]
     one["m_NameIndices"] = [{"first": name, "second": number[name]} for name in sorted(number)]
     state = one["m_State"]
-    source, dest = spec.get("blend", (1.0, 10.0))
-    for key, value in (("srcBlend", source), ("destBlend", dest), ("srcBlendAlpha", source), ("destBlendAlpha", dest)):
-        state["rtBlend0"][key]["val"] = value
+    source, dest, how = (*spec.get("blend", (1.0, 10.0)), 0.0)[:3]
+    # (every render target alike: the blend is the pattern's one for all, but a shader drawing to several, as spraysplat's
+    # two volumes, must add on each; p173b)
+    for rt in range(8):
+        for key, value in (("srcBlend", source), ("destBlend", dest), ("srcBlendAlpha", source), ("destBlendAlpha", dest)):
+            state["rtBlend%d" % rt][key]["val"] = value
+        for key in ("blendOp", "blendOpAlpha"): state["rtBlend%d" % rt][key]["val"] = how       # (0 their sum, 3 the less of the two, 4 the more)
     state["zWrite"]["val"] = spec.get("zwrite", 0.0)                 # (1: the sea, which is solid and writes how far off it is)
     state["zTest"]["val"] = spec.get("ztest", 8.0)
     state["culling"]["val"] = spec.get("cull", 1.0)
@@ -442,8 +461,8 @@ def packed_shader(which, programs, pattern, number_base):
         sub["m_VectorParams"], sub["m_MatrixParams"], sub["m_BufferParams"], sub["m_UAVParams"], sub["m_Samplers"] = [], [], [], [], []
         sub["m_TextureParams"] = [{"m_NameIndex": number[t["name"]], "m_Index": t["slot"], "m_SamplerIndex": t["sampler"], "m_MultiSampled": False, "m_Dim": t["shape"]} for t in textures]
         sub["m_ConstantBuffers"] = [{"m_NameIndex": number[g["name"]],
-                                     "m_MatrixParams": [{"m_NameIndex": number[p["name"]], "m_Index": p["index"], "m_ArraySize": 0, "m_Type": 0, "m_RowCount": 4} for p in g["params"] if p["matrix"]],
-                                     "m_VectorParams": [{"m_NameIndex": number[p["name"]], "m_Index": p["index"], "m_ArraySize": 0, "m_Type": 0, "m_Dim": p["cols"]} for p in g["params"] if not p["matrix"]],
+                                     "m_MatrixParams": [{"m_NameIndex": number[p["name"]], "m_Index": p["index"], "m_ArraySize": p["array"], "m_Type": 0, "m_RowCount": 4} for p in g["params"] if p["matrix"]],
+                                     "m_VectorParams": [{"m_NameIndex": number[p["name"]], "m_Index": p["index"], "m_ArraySize": p["array"], "m_Type": 0, "m_Dim": p["cols"]} for p in g["params"] if not p["matrix"]],
                                      "m_StructParams": [], "m_Size": g["size"]} for g in groups]
         sub["m_ConstantBufferBindings"] = [{"m_NameIndex": number[g["name"]], "m_Index": g["slot"]} for g in groups]
         one[key]["m_SubPrograms"] = [sub]
@@ -470,7 +489,8 @@ def packed_shader(which, programs, pattern, number_base):
     return shader
 
 
-def write_bundle(path, which_ones, programs, ksp):
+def write_bundle(path, which_ones, programs, ksp, computes=()):
+    """computes: compute shaders to go in with them, (path in the bundle, its number, its object's bytes) each (compute.py)."""
     shader_pattern, shader_tree, shader_type = make_bundle.pattern(ksp, "makinghistory_scene", 48, lambda v: v["m_ParsedForm"]["m_Name"] == "UnlitAlpha")
     index, index_tree, index_type = make_bundle.pattern(ksp, "serenity.kspexpansion", 142, lambda v: True)
     if 4 not in shader_pattern["platforms"]: raise SystemExit("the game's UnlitAlpha has no Direct3D 11 programs to be a pattern")
@@ -487,13 +507,16 @@ def write_bundle(path, which_ones, programs, ksp):
         shader = packed_shader(which, programs[which], shader_pattern, 10000)       # (programs numbered apart from the OpenGL bundles')
         objects.append((spec["id"], 0, packed_object(shader_tree, shader)))
         container.append((spec["path"], spec["id"]))
+    for asset_path, path_id, data in computes:
+        objects.append((path_id, 2, data))
+        container.append((asset_path, path_id))
     container.sort()
     index["m_Name"] = index["m_AssetBundleName"] = name
     index["m_PreloadTable"] = [{"m_FileID": 0, "m_PathID": path_id} for _, path_id in container]
     index["m_Container"] = [{"first": asset_path, "second": {"preloadIndex": n, "preloadSize": 1, "asset": {"m_FileID": 0, "m_PathID": path_id}}}
                             for n, (asset_path, path_id) in enumerate(container)]
     objects.append((1, 1, packed_object(index_tree, index)))
-    asset = make_bundle.write_asset([shader_type, index_type], objects)
+    asset = make_bundle.write_asset([shader_type, index_type] + ([compute.raw_type()] if computes else []), objects)
     Asset(asset)                                                                # reads back, or this stops here
     data = make_bundle.write_bundle("CAB-" + hashlib.md5(name.encode()).hexdigest(), asset)
     assert list(Bundle(data).files.values())[0] == asset

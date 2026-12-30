@@ -47,7 +47,7 @@ namespace NaturalWeather
             if (!tried) { tried = true; there = Installed(); }
             CelestialBody body = FlightGlobals.currentMainBody;
             Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
-            bool want = Weather.On && (Weather.Dust == null || Weather.Dust) && (Weather.Devils == null || Weather.Devils) && there && body != null && cam != null && body.atmosphere && !MapView.MapIsEnabled;
+            bool want = Weather.On && (Weather.Dust == null || Weather.Dust) && (Weather.Devils == null || Weather.Devils) && there && body != null && cam != null && body.atmosphere && !MapView.MapIsEnabled && !Keystone.Weather.Indoors;
             Body = body;
             // (where they are is looked for twice a second; where each is now, every frame, from that)
             if (!want) Now.Clear();
@@ -92,13 +92,16 @@ namespace NaturalWeather
             return h;
         }
 
-        /// <summary>How strongly the ground there raises dust devils, 0 to 1, by what it is: Duna's dust (not its poles), Kerbin's deserts.</summary>
+        /// <summary>A dry, dusty world as Duna is, by its climate: Duna, and since 2026-12-27 a planet pack's (Real Solar System's Mars).</summary>
+        static bool Dry(CelestialBody body) => body.bodyName == "Duna" || (body.atmosphere && !body.ocean && body.hasSolidSurface && World.Of(body).Climate.Dusty > 0.3f);
+
+        /// <summary>How strongly the ground there raises dust devils, 0 to 1, by what it is: Duna's dust (not its poles) and any dusty world's, Kerbin's deserts and those of a world like it.</summary>
         static float Ground(CelestialBody body, double lat, double lon)
         {
             string biome = "";
             try { biome = (ScienceUtil.GetExperimentBiome(body, lat, lon) ?? "").ToLowerInvariant(); } catch (Exception) { }
-            if (body.bodyName == "Duna") return biome.Contains("pol") || biome.Contains("ice") ? 0f : 1f;
-            if (body.bodyName == "Kerbin") return biome.Contains("desert") ? 0.45f : biome.Contains("badlands") ? 0.3f : 0f;
+            if (Dry(body)) return biome.Contains("pol") || biome.Contains("ice") ? 0f : 1f;
+            if (body.atmosphere && body.ocean) return biome.Contains("desert") ? 0.45f : biome.Contains("badlands") ? 0.3f : 0f;
             return 0f;
         }
 
@@ -106,8 +109,8 @@ namespace NaturalWeather
         {
             Now.Clear();
             double lat = body.GetLatitude(camera), lon = body.GetLongitude(camera), alt = body.GetAltitude(camera);
-            bool duna = body.bodyName == "Duna";
-            if (!duna && body.bodyName != "Kerbin") return;
+            bool duna = Dry(body);
+            if (!duna && !(body.atmosphere && body.ocean && body.hasSolidSurface)) return;
             if (!Model.Allowed(body)) return;
             // (seen from low down only: from high up they are specks, and the explosions' air is for what is near)
             double ground = body.TerrainAltitude(lat, lon, true);

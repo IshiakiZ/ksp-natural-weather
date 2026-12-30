@@ -4,7 +4,7 @@ Clouds, wind, rain, snow, storms and hurricanes.
 
 <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-clouds.avif"><img alt="Flying over clouds" src="src/NaturalWeather/img/natural-weather-clouds.webp"></picture>
 
-**Download:** [0.8.0](https://github.com/IshiakiZ/ksp-natural-weather/releases/latest) · [0.9.0 pre-release](https://github.com/IshiakiZ/ksp-natural-weather/releases/tag/v0.9.0-pre.1) (needs the [Keystone 0.16.0 pre-release](https://github.com/IshiakiZ/ksp-keystone/releases/tag/v0.16.0-pre.1)) · [SpaceDock](https://spacedock.info/mod/4683)
+**Download:** [0.9.0 (pre-release)](https://github.com/IshiakiZ/ksp-natural-weather/releases/latest) (needs [Keystone 0.16.0](https://github.com/IshiakiZ/ksp-keystone/releases/latest)) · [SpaceDock](https://spacedock.info/mod/4683)
 
 ![Weather in the game](src/NaturalWeather/img/natural-weather-tour.jpg)
 

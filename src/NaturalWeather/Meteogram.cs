@@ -336,14 +336,14 @@ namespace NaturalWeather
         public static void Draw(World w, double lat, double lon, double ut, Rect room)
         {
             Made m = shown;
-            GUILayout.Label("<b>The next day here</b> (four of Kerbin's), a quarter of an hour at a time: <color=#ff6a5a>temperature</color> and <color=#66d96e>dew point</color> (°C), <color=#d9d9d9>pressure</color> (dashes, hPa on the right); the cloud, high, middle and low; what falls, mm an hour (<color=#4d99ff>rain</color>, <color=#dbe6ff>snow</color>, <color=#f273bf>freezing rain or ice pellets</color>), the hour's <color=#99e6ff>chance</color> of it round here (dots), <color=#ffd933>thunder</color> (triangles); the <color=#fff299>wind</color> at 10 m and its gusts (dashes), arrows the way it blows. Night shaded darker.", Host.Small);
+            GUILayout.Label("<color=#ff6a5a>Temperature</color>  <color=#66d96e>Dew point</color>  <color=#d9d9d9>Pressure</color>  <color=#4d99ff>Rain</color>  <color=#dbe6ff>Snow</color>  <color=#f273bf>Ice</color>  <color=#99e6ff>Chance of rain</color>  <color=#ffd933>Thunder</color>  <color=#fff299>Wind</color>", Host.Small);
             Rect at = GUILayoutUtility.GetRect(Width, Height, GUILayout.Width(Width), GUILayout.Height(Height));
             if (Event.current.type == EventType.Repaint)
             {
                 if (texture != null && m != null) GUI.DrawTexture(at, texture, ScaleMode.StretchToFill, false);
                 else Centre.Fill(at, new Color(0.07f, 0.08f, 0.1f, 1f));
             }
-            if (m == null) { GUI.Label(new Rect(at.x + 10f, at.y + 10f, 300f, 20f), "Working out the forecast...", Host.Small); return; }
+            if (m == null) { GUI.Label(new Rect(at.x + 10f, at.y + 10f, 300f, 20f), "Loading...", Host.Small); return; }
             foreach (WeatherMap.Label l in m.Labels) Centre.Shadowed(new Rect(at.x + l.X, at.y + l.Y - 6f, 60f, 14f), l.Text, Tag, l.Colour);
             GUI.Label(new Rect(at.x + 50f, at.y + PanelTop[1] + 2f, 40f, 14f), "high", Tag);
             GUI.Label(new Rect(at.x + 50f, at.y + PanelTop[1] + 20f, 40f, 14f), "middle", Tag);
@@ -357,11 +357,10 @@ namespace NaturalWeather
                 float px = at.x + Left + (Width - Left - Right) * k / (m.Slots.Length - 1);
                 Centre.Fill(new Rect(px, at.y, 1f, Height), new Color(1f, 1f, 1f, 0.35f));
                 string said = "+" + Math.Round((x.Ut - m.Ut) / 3600.0, 2) + " h: " + x.T.ToString("F0") + " °C (dew point " + x.Td.ToString("F0") + "), " + x.P.ToString("F0") + " hPa; " + Centre.Words(x.H)
-                              + "; wind from " + Mathf.RoundToInt(x.From).ToString("000") + "° at " + x.Wind.ToString("F0") + " m/s, gusts " + x.Gust.ToString("F0") + "; chance of rain or snow " + Mathf.RoundToInt(x.Chance * 100f) + "%";
+                              + "; wind from " + Mathf.RoundToInt(x.From).ToString("000") + "° at " + x.Wind.ToString("F0") + " m/s, gusts " + x.Gust.ToString("F0") + "; rain " + Mathf.RoundToInt(x.Chance * 100f) + "%";
                 GUILayout.Label(said, Host.Small);
             }
-            else GUILayout.Label("<color=#aaaaaa>Point at the forecast for an hour's weather in words.</color>", Host.Small);
-            GUILayout.Label("<b>TAF</b> (the aviation forecast: from, change groups FM, PROB the chance of what follows)", Host.Small);
+            else GUILayout.Label("<color=#aaaaaa>Point at an hour</color>", Host.Small);
             GUILayout.Label("<size=13><color=#bdf2bd>" + m.Taf + "</color></size>", Host.Rich);
         }
     }

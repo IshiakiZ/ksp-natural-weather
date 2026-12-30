@@ -285,7 +285,7 @@ namespace NaturalWeather
             int from = Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(-ue, -un) * Mathf.Rad2Deg, 360f) / 10f) * 10;
             if (from == 0) from = 360;
             if (kt < 1f) { m.Append("00000KT "); say.Append("Calm. "); }
-            else if (kt < 3f) { m.Append("VRB").Append(Mathf.RoundToInt(kt).ToString("00")).Append("KT "); say.Append("Wind light and variable. "); }
+            else if (kt < 3f) { m.Append("VRB").Append(Mathf.RoundToInt(kt).ToString("00")).Append("KT "); say.Append("Light wind. "); }
             else
             {
                 m.Append(from.ToString("000")).Append(Mathf.RoundToInt(kt).ToString("00"));
@@ -300,7 +300,7 @@ namespace NaturalWeather
             float seeing = Mathf.Max(0f, h.Seeing);
             string wx = Weather(h, out string wxWords);
             bool cavok = seeing >= 10000f && wx.Length == 0 && Lowest(h, ground, out _) > 5000f / 3.28084f && !Towering(h);
-            if (cavok) { m.Append("CAVOK "); say.Append("Ceiling and visibility OK: 10 km or more, no cloud below 5,000 ft, no storm cloud, nothing falling. "); }
+            if (cavok) { m.Append("CAVOK "); say.Append("Clear, visibility 10 km or more. "); }
             else
             {
                 m.Append(seeing >= 9999f ? "9999" : (Mathf.Floor(Mathf.Max(seeing, 0f) / 100f) * 100f).ToString("0000")).Append(' ');
@@ -309,7 +309,7 @@ namespace NaturalWeather
                 // ---- the cloud layers, lowest first, each in feet above the ground (to hundreds)
                 string layers = Layers(h, ground, out string layerWords);
                 m.Append(layers.Length > 0 ? layers : "NCD").Append(' ');
-                say.Append(layerWords.Length > 0 ? layerWords : "No cloud detected").Append(". ");
+                say.Append(layerWords.Length > 0 ? layerWords : "No clouds").Append(". ");
             }
 
             // ---- temperature and dew point, pressure
@@ -317,7 +317,7 @@ namespace NaturalWeather
             m.Append(Temp(t)).Append('/').Append(Temp(td)).Append(' ');
             float qnh = Pressure(w, lat, lon, ut, b);
             m.Append('Q').Append(Mathf.RoundToInt(qnh).ToString("0000"));
-            say.Append("Temperature ").Append(t.ToString("F0")).Append(" °C, dew point ").Append(td.ToString("F0")).Append(" °C; pressure ").Append(qnh.ToString("F0")).Append(" hPa at sea level.");
+            say.Append("Temperature ").Append(t.ToString("F0")).Append(" °C, dew point ").Append(td.ToString("F0")).Append(" °C, pressure ").Append(qnh.ToString("F0")).Append(" hPa.");
 
             // ---- remarks: storms and lightning near by
             string rmk = Remarks(w, lat, lon, ut, out string rmkWords);
@@ -424,7 +424,7 @@ namespace NaturalWeather
             var g = new List<string>();
             var w = new List<string>();
             bool vv = h.Fog > 0.5f && h.Seeing < 500f;
-            if (vv) { g.Add("VV" + Mathf.Clamp(Mathf.RoundToInt(Mathf.Max(h.FogDeep, 30f) * 3.28084f / 100f), 0, 999).ToString("000")); w.Add("the sky hidden by fog, seen up to " + Mathf.Max(h.FogDeep, 30f).ToString("F0") + " m"); }
+            if (vv) { g.Add("VV" + Mathf.Clamp(Mathf.RoundToInt(Mathf.Max(h.FogDeep, 30f) * 3.28084f / 100f), 0, 999).ToString("000")); w.Add("sky hidden by fog"); }
             foreach (CloudLayer l in new[] { h.Low, h.Middle, h.High })
             {
                 if (l.Kind == CloudKind.None || l.Cover < 0.07f) continue;
@@ -482,8 +482,8 @@ namespace NaturalWeather
             string mov = Mathf.Sqrt(me * me + mn * mn) > 1f ? " MOV " + Octant(Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(me, mn) * Mathf.Rad2Deg, 360f))) : "";
             string movWords = mov.Length > 0 ? ", moving " + Compass(Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(me, mn) * Mathf.Rad2Deg, 360f))).Replace("the ", "") + "ward" : "";
             if (near < Math.Max(best.Radius, 3000f)) { words = "A thunderstorm overhead" + movWords + "."; return "TS OHD" + mov; }
-            if (near < 18520.0) { words = "A thunderstorm " + (near / 1000.0).ToString("F0") + " km to " + Compass(brg) + movWords + " (lightning within ten nautical miles)."; return "TS " + (near / 1000.0).ToString("F0") + "KM " + dir + mov; }
-            words = "Lightning far off to " + Compass(brg) + ", " + (near / 1000.0).ToString("F0") + " km" + movWords + ".";
+            if (near < 18520.0) { words = "A thunderstorm " + (near / 1000.0).ToString("F0") + " km to " + Compass(brg) + movWords + "."; return "TS " + (near / 1000.0).ToString("F0") + "KM " + dir + mov; }
+            words = "Lightning far away to " + Compass(brg) + ", " + (near / 1000.0).ToString("F0") + " km" + movWords + ".";
             return "LTG DSNT " + dir;
         }
 

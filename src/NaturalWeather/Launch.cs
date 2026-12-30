@@ -92,7 +92,7 @@ namespace NaturalWeather
             Vector3 at50 = Model.Mean(col, ground + 49.0, 49f);
             float sigma = Model.Sigmas(col, ground + 49.0, 49f, out _, out _, out _);
             float wind = new Vector2(at50.x, at50.y).magnitude;
-            Add(v, "Wind at the pad", wind.ToString("F1") + " m/s (gusts to " + (wind + 2.5f * sigma).ToString("F0") + ")", "no more than " + PadWind.ToString("F1") + " m/s sustained, 49 m up", wind <= PadWind);
+            Add(v, "Wind at the pad", wind.ToString("F1") + " m/s (gusts to " + (wind + 2.5f * sigma).ToString("F0") + ")", "max " + PadWind.ToString("F1"), wind <= PadWind);
             // 2. shear aloft, between half and one and a half times the jet's height
             float worst = 0f, worstAt = 0f;
             float lo = Math.Max(ground + 1500f, col.JetH * 0.5f), hi = col.JetH * 1.5f;
@@ -104,7 +104,7 @@ namespace NaturalWeather
                 if (s > worst) { worst = s; worstAt = h; }
                 prev = now;
             }
-            Add(v, "Wind shear aloft", worst.ToString("F1") + " m/s a km at " + (worstAt / 1000f).ToString("F0") + " km", "no more than " + Shear.ToString("F0") + " m/s a km", worst <= Shear);
+            Add(v, "Wind shear aloft", worst.ToString("F1") + " m/s per km at " + (worstAt / 1000f).ToString("F0") + " km", "max " + Shear.ToString("F0"), worst <= Shear);
             // 3. lightning within 10 nautical miles in the last 30 minutes, and 4. a storm's anvil within 10 nautical miles now
             bool flashed = false, anvil = false;
             double nearest = double.MaxValue;
@@ -122,13 +122,13 @@ namespace NaturalWeather
                     if (k == 0 && c.Strength > 0.4f && d - 2.0 * c.Radius < Lightning) anvil = true;
                 }
             }
-            Add(v, "Lightning", flashed ? "within " + (Math.Max(0.0, nearest) / 1000.0).ToString("F0") + " km in the last 30 minutes" : "none near", "none within 18.5 km (10 nautical miles) for 30 minutes", !flashed);
-            Add(v, "Storm anvils", anvil ? "within 18.5 km" : "none near", "none within 18.5 km", !anvil);
+            Add(v, "Lightning", flashed ? "within " + (Math.Max(0.0, nearest) / 1000.0).ToString("F0") + " km" : "none", "none within 18.5 km for 30 min", !flashed);
+            Add(v, "Storm anvils", anvil ? "within 18.5 km" : "none", "none within 18.5 km", !anvil);
             // (and what no launch rule needs a number for)
             bool twister = Violent.Nearest(w, col.Twisters, lat, lon, out Twister tw, out double twFar) && twFar < 20000.0;
-            Add(v, "Tornadoes", twister ? (tw.Water ? "a waterspout " : "a tornado ") + (twFar / 1000.0).ToString("F0") + " km off" : "none near", "none within 20 km", !twister);
+            Add(v, "Tornadoes", twister ? (tw.Water ? "waterspout " : "tornado ") + (twFar / 1000.0).ToString("F0") + " km away" : "none", "none within 20 km", !twister);
             // 5. what falls
-            Add(v, "Precipitation", here.Hail > 0.05f ? "hail at the pad" : here.Rain > 0.03f ? Panel.Falling(here) + " at the pad" : "none", "none", here.Rain <= 0.03f && here.Hail <= 0.05f);
+            Add(v, "Precipitation", here.Hail > 0.05f ? "hail" : here.Rain > 0.03f ? Panel.Falling(here) : "none", "none", here.Rain <= 0.03f && here.Hail <= 0.05f);
             // 6. a thick layer of cloud that reaches freezing, and 7. heaped cloud with its top above freezing
             float freeze = col.B.Freeze;
             bool thick = false, heaped = false;
@@ -138,8 +138,8 @@ namespace NaturalWeather
                 if (l.Top - l.Base > Thick && l.Top > freeze && l.Kind != CloudKind.Cumulus && l.Kind != CloudKind.Cumulonimbus && l.Kind != CloudKind.Cirrus) thick = true;
             }
             if ((here.Low.Kind == CloudKind.Cumulus || here.Low.Kind == CloudKind.Cumulonimbus) && here.Low.Cover > 0.1f && here.Low.Top > freeze) heaped = true;
-            Add(v, "Thick cloud", thick ? "a layer over 1.4 km thick into freezing air" : "none", "no layer over 1,400 m thick that reaches freezing", !thick);
-            Add(v, "Towering cumulus", heaped ? "tops at " + (here.Low.Top / 1000f).ToString("F1") + " km, freezing at " + (freeze / 1000f).ToString("F1") + " km" : "none", "no heaped cloud with its top above freezing", !heaped);
+            Add(v, "Thick cloud", thick ? "over 1.4 km, freezing" : "none", "max 1.4 km if freezing", !thick);
+            Add(v, "Towering cumulus", heaped ? "tops at " + (here.Low.Top / 1000f).ToString("F1") + " km, freezing above " + (freeze / 1000f).ToString("F1") + " km" : "none", "tops below freezing", !heaped);
             return v;
         }
 

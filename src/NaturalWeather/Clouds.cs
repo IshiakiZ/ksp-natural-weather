@@ -15,7 +15,7 @@ namespace NaturalWeather
     /// each pixel's line of sight is walked through a shell of air round the planet (tools/shaderpack/clouds.glsl): where there
     /// is cloud comes from the weather (Keystone.Weather, as a map of the whole planet: how much, what kind, how high, CloudMap;
     /// and the storms near the camera, drawn as towers where the weather has them) carved by noise into heaps, sheets and towers;
-    /// the light at each step is the sun's as it comes through the air (CloudAir) and through the cloud between that step and the
+    /// the light at each step is the sun's as it comes through the air (Keystone's WorldAir) and through the cloud between that step and the
     /// sun, with light scattered many times over, the sky's and the ground's, and lightning from inside. This is how the clouds
     /// of Horizon Zero Dawn and Forbidden West, Frostbite and Unreal are drawn (wiki/ksp-weather/Clouds.md).
     ///
@@ -43,13 +43,15 @@ namespace NaturalWeather
         void Start() { try { Clouds.Ahead(); } catch (Exception) { } }
     }
 
-    [KSPAddon(KSPAddon.Startup.Flight, false)]
-    public sealed class Clouds : MonoBehaviour
+    [KSPAddon(KSPAddon.Startup.FlightAndKSC, false)]
+    public sealed partial class Clouds : MonoBehaviour
     {
         /// <summary>Whether these clouds are being drawn just now (and so dimming the sun themselves, by <see cref="SunThrough"/>).</summary>
         public static bool Drawing;
         /// <summary>How much of the sun's direct light comes through these clouds to the craft, 0 to 1 (1 with none in the way).</summary>
         public static float SunThrough = 1f;
+        /// <summary>Where that is: the craft, or the camera while it is far from the craft (degrees, metres over the sea).</summary>
+        internal static double SunLat, SunLon, SunAlt;
         /// <summary>How far from the camera the nearest cloud or rain can be just now, m (the clouds are laid on the picture no nearer: see Setup).</summary>
         public static float SheetClear;
         /// <summary>Whether the clouds are laid on before the see-through things just now (see LateUpdate, "first").</summary>
@@ -72,6 +74,27 @@ namespace NaturalWeather
         /// must be drawn after them, in front of the cloud behind it (lightning's channel seen from under its cloud).</summary>
         public static event Action<CommandBuffer, Camera> InFront;
 
+        /// <summary>
+        /// The clouds' pictures as laid on <paramref name="cam"/>'s picture in this frame, if they were: their light with how much
+        /// shows through them (in a), and how far off along each ray they lie, in kilometres (as _WeatherCloudsPic and
+        /// _WeatherCloudsDist, which every shader is handed while they are laid on and which are taken back after the see-through
+        /// things). For a mod that lays smoke on the picture later, in its OnRenderImage, where they are gone: Volumetric
+        /// Explosions' simulated air (since its 0.14.4), which binds this by reflection, so that its smoke behind these clouds is
+        /// hidden by them as its particles' is (layers.glsl). The light's picture holds the clouds' shade as well, on the ground seen from above
+        /// and in the air under them: the distance picture's second number says how much of what is taken there is that and no cloud, over nought on
+        /// the land, under nought elsewhere (what the clouds hide: 1 - a / (1 - |g|)). False where none were laid on cam in this frame.
+        /// </summary>
+        public static bool Laid(Camera cam, out Texture pic, out Texture dist)
+        {
+            bool now = cam != null && laidFrame == Time.frameCount && laidCam == cam && laidPic != null && laidDist != null;
+            pic = now ? laidPic : null;
+            dist = now ? laidDist : null;
+            return now;
+        }
+        static Camera laidCam;
+        static int laidFrame = -1;
+        static Texture laidPic, laidDist;
+
         static Shader walkShader, keepShader, overShader, shadeShader;
         // (the walk's copies without the weather's rarer features, and the one this frame's sky allows: see Frame, "which copy")
         static Shader walkStorm, walkCalm;
@@ -82,6 +105,8 @@ namespace NaturalWeather
         /// <summary>Whether the second form is drawn: asked for, and its shaders there.</summary>
         static bool Two => FormTwo && walk2 != null;
         Shader walkNow;
+        bool skiesNow;                          // (this frame's clouds are the skies grown beforehand: Skies.cs)
+        float skiesThick = 1f;
         static bool warmed;
 #if DEV
         static int CopyHeld; static string CopyNow = "";
@@ -177,8 +202,32 @@ namespace NaturalWeather
         /// <summary>How many times larger over the ground a shallow layer's heaps are read on the usual day (broad, flat-topped).</summary>
         public static float Broader = 2.3f;
         public static float HeldHabit = -1f;
+        /// <summary>The day of many small puffs (about one day in eight): how much of the usual day's leaving out of the small
+        /// heaps that stand alone it keeps (0: none, every small heap there), and how many times larger over the ground a
+        /// shallow layer's heaps are read on it (1: as made).</summary>
+        public static float PuffsLeave = 0f, PuffsBroader = 1f;
         float habit = float.NaN;
 #if DEV
+        /// <summary>(Development build: the day of many small puffs' two numbers, "leave=0 broader=1"; with Habit "puffs" to see
+        /// them on any day.)</summary>
+        public static string Puffs(string how)
+        {
+            foreach (string part in (how ?? "").Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] kv = part.Split('=');
+                if (kv.Length != 2 || !float.TryParse(kv[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v)) return "not understood: " + part;
+                switch (kv[0].Trim().ToLowerInvariant())
+                {
+                    case "leave": PuffsLeave = Mathf.Clamp01(v); break;
+                    case "broader": PuffsBroader = Mathf.Max(v, 1f); break;
+                    case "lumps": FieldLumps = Mathf.Max(v, 0f); break;
+                    default: return "not understood: " + part;
+                }
+            }
+            return "the day of many small puffs: the small heaps that stand alone left out " + PuffsLeave.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
+                + " as much as on the usual day, a shallow layer's heaps read " + PuffsBroader.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " times larger; the small lumps "
+                + FieldLumps.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " m proud";
+        }
         /// <summary>(Development build: "puffs", "usual" or anything else to let the day decide.)</summary>
         public static string Habit(string which) { HeldHabit = which == "puffs" ? 0f : which == "usual" ? 1f : -1f; if (instance != null) instance.habit = float.NaN; return "the heaps: " + (HeldHabit < 0f ? "as the day has them" : HeldHabit < 0.5f ? "many small puffs" : "the usual sky"); }
 #endif
@@ -222,6 +271,9 @@ namespace NaturalWeather
         /// 216 against his 187, 208, 221 (seven 190, 208, 216; three and a half 184, 204, 216).)
         /// </summary>
         public static float LightGain = 1f, LightSky = 5f, LightGround = 1f;
+        // (whether the new skies are lit by another world, not the sun, and how far that lamp has come up; and whether Natural Light is there to say how bright one is)
+        static bool lampWorld; static float lampOn = 1f; static bool? nightLit;
+        static bool NightLit => nightLit ?? (nightLit = System.Linq.Enumerable.Any(AssemblyLoader.loadedAssemblies, x => x.name == "NaturalLight")).Value;
         /// <summary>The second form's sun above the air, as a colour (the shader's _CloudSunTint): its red, green and blue; the air's
         /// own table colours it further on the way down. White, as until 2026-11-08: made warmer (its green and blue 0.97 and 0.93
         /// of its red, down to 0.93 and 0.84) it moved the clouds' brightest tenth by at most 1 of 255. (Development builds:
@@ -248,6 +300,35 @@ namespace NaturalWeather
         /// it (the shader's _CloudAirHigh.w): 0.7, his tint (his skylightTintMultiplier). (Development builds: Clouds.Light2
         /// "skyt=0.7".)</summary>
         public static float SkyTint2 = 0.7f;
+        /// <summary>The first form's sun above the air, as a colour (the shader's _CloudSunTint): its red, green and blue, a little
+        /// warm. (Development builds: Clouds.Light2 "sun1g=0.985 sun1b=0.96".)</summary>
+        public static Vector3 SunTint1 = new Vector3(1f, 0.985f, 0.96f);
+        /// <summary>
+        /// Under a deck of cloud, the first form's light (the clouds as released; the owner's brother, 2026-11-23: the clouds "kind
+        /// of weird and don't have a ton of variation nor realism"). How far a deck overhead greys the clouds' own sky light
+        /// (times the square of how much of the sky overhead is cloud), and how far it whitens their sun (DeckWhite1, the same
+        /// way). The light a deck passes down is the sun's and the blue sky's on its top, mixed in it: its underside a cool grey
+        /// in photographs (two under a low deck in Nevada, Commons, 2015-01-14 11:43:55 and 11:44:01, CC BY-SA 4.0: red, green,
+        /// blue 196 201 206 and 162 164 165 over the upper sky, blue less red +3 to +10). Greyed all the way, as until
+        /// 2026-11-23, and lit by the sun's warm colour, ours was a khaki grey: 125 122 116, blue less red -9, at the pad
+        /// under a held overcast with the sun 35 degrees up. Greyed 0.3 of the way with the sun white there, 122 122 127, +5:
+        /// a cool grey with no lilac in it (greyed 0.3 with the sun's warmth kept, 122 121 126, a little lilac; not greyed at
+        /// all, +9). Ground1 times the ground's light (the ground's share of the warmth was 2 of the 9). The ground's shade
+        /// under a deck keeps the sky's grey (shadeTint, skyGrey). (Development builds: Clouds.Light2 "grey1=1 deckwhite1=0
+        /// ground1=1", as until 2026-11-23.)
+        /// </summary>
+        public static float SkyGrey1 = 0.3f, DeckWhite1 = 1f, Ground1 = 1f;
+        /// <summary>How far the first form's sky light's green is brought up towards the mean of its red and blue (nought: as the air
+        /// has it; 0.66 since 2026-11-24). (2026-11-23, the night: the shaded sides of our clouds read green less the mean of red and
+        /// blue -5 to -9 of 255, a lilac, where photographs of real cumulus read -1 to +5; our blue sky -6 to -8, as real skies' -6 to
+        /// +10. The air's own sky light, 0.46, 0.61, 1.00 as light, is -0.05 of its blue in a picture's own encoding, where the
+        /// bluest parts of eight photographed skies read -0.14 to +0.07, six of them -0.04 to -0.01; and a cloud is lit by the whole
+        /// sky, its paler parts low down and round the sun with it, which is greener than its bluest. Brought up 0.66 of the way the
+        /// light is -0.006, and at the pad, the sun 35 degrees up, a held cloudy sky's shaded cloud read -2.4 where it read -6.5, a
+        /// fair one's +0.5 where it read -1.2; over eight mornings -3.8 on the whole where it read -6.2. Not the whole way: the
+        /// light would then be greener than all but one of the eight skies. Seven photographs of real cumulus read -9.0 to +4.9 in
+        /// their shade, the middle -0.8 (2026-11-24): ours is within that, some three of 255 to the lilac side of the middle.)</summary>
+        public static float SkyGreen1 = 0.66f;
         /// <summary>How deep the second form draws a low deck of stratus or stratocumulus at the least (m): from the weather's own
         /// base up, kept 300 m under a middle layer over it (CloudsMap; the shell walked through with it). 1700 since 2026-11-09
         /// (TODO item 16), Blackrack's: at the deck_above view our weather has stratus over 998-1487 m, his 1750-3450 m, and
@@ -276,7 +357,7 @@ namespace NaturalWeather
         /// <summary>The second form's billows read this many times finer than made (a development knob for fitting their size on his
         /// frames; 1 as made). A half since 2026-11-06: the low heaps' cube 4.5 km across, its largest cells 2.25 km, as Blackrack's
         /// 2300 m (research/clouds-r5/his-code-2026-11-05.md), now the heaps stand on columns as deep as his and his low, flat cover
-        /// (clouds.glsl, coverCurve). At 1, filmed beside his that day (D:\ksp-ai-bridge-films\2026-11-06-pc-billow-*.jpg), every
+        /// (clouds.glsl, coverCurve). At 1, filmed beside his that day, every
         /// crown was ragged with spikes and loose puffs where his are round and full; at a half they are round, and a tower one
         /// rounded mass.</summary>
         public static float BillowFiner = 0.5f;
@@ -308,7 +389,7 @@ namespace NaturalWeather
         /// <summary>The second form's anvil (clouds.glsl, cellTwo, its anvil his way; the shader's _CloudAnvil): x, how far in from its
         /// rim its cover is whole, as a share of its last disc's half-width; y, how much of its cover is left where it has been carried
         /// furthest; z, its density, times his; w, where its edge's band begins, as a share of the storm's column. Chosen by eye from
-        /// the storm seen from outside, 2026-11-05 (D:\ksp-ai-bridge-films\2026-11-05-pc\anvil-tune2.jpg): whole from 0.15 in, so
+        /// the storm seen from outside, 2026-11-05: whole from 0.15 in, so
         /// that it is thick over the tower and the tower runs up into it; under half left far off, so that its trail thins.</summary>
         public static Vector4 AnvilKnobs = new Vector4(0.15f, 0.45f, 1f, 0.38f);
         /// <summary>How many times denser the anvil is by its tower than out along its trail (clouds.glsl, cellTwo; sent in
@@ -356,10 +437,18 @@ namespace NaturalWeather
                     case "creasep": DeckCrease2.x = Mathf.Clamp(v, 0.1f, 4f); break;
                     case "creasef": DeckCrease2.y = Mathf.Clamp01(v); break;
                     case "relief": DeckRelief2 = Mathf.Clamp(v, 0.05f, 4f); break;
+                    case "sun1g": SunTint1.y = Mathf.Clamp(v, 0.5f, 1.2f); break;
+                    case "sun1b": SunTint1.z = Mathf.Clamp(v, 0.5f, 1.2f); break;
+                    case "grey1": SkyGrey1 = Mathf.Clamp01(v); break;
+                    case "ground1": Ground1 = Mathf.Clamp(v, 0f, 4f); break;
+                    case "deckwhite1": DeckWhite1 = Mathf.Clamp01(v); break;
+                    case "skyg1": SkyGreen1 = Mathf.Clamp(v, 0f, 2f); break;
                     default: return "not understood: " + part;
                 }
             }
-            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "the second form's light: gain {0}, sky {1}, ground {2}; billows {3} times finer, rising {4} m/s; old ways {5}; the anvil's cover whole {6} in, {7} of it far off, density {8} ({10} times that by the tower), from {9} of the column; the sun above the air {11}, {12}, {13}; the tops' hue {14}; the air's glow {15} of the sky's colour, the sky's light on the clouds {16}; low decks at least {17} m deep, their creases to the power {18}, kept at least {19}, their billows {20} more over their upper part", LightGain, LightSky, LightGround, BillowFiner, RiseSpeed, SpecOld, AnvilKnobs.x, AnvilKnobs.y, AnvilKnobs.z, AnvilKnobs.w, AnvilCore, SunTint2.x, SunTint2.y, SunTint2.z, HueKept ? "kept" : "rolled out by channel", HazeTint2, SkyTint2, DeckDeep2, DeckCrease2.x, DeckCrease2.y, DeckRelief2);
+            return "the first form's sun " + SunTint1.x.ToString("F3") + " " + SunTint1.y.ToString("F3") + " " + SunTint1.z.ToString("F3") + ", its sky greyed " + SkyGrey1.ToString("F2")
+                + " by a deck, its sun whitened " + DeckWhite1.ToString("F2") + " under one, its ground " + Ground1.ToString("F2") + ", its sky's green brought up " + SkyGreen1.ToString("F2") + "; "
+                + string.Format(System.Globalization.CultureInfo.InvariantCulture, "the second form's light: gain {0}, sky {1}, ground {2}; billows {3} times finer, rising {4} m/s; old ways {5}; the anvil's cover whole {6} in, {7} of it far off, density {8} ({10} times that by the tower), from {9} of the column; the sun above the air {11}, {12}, {13}; the tops' hue {14}; the air's glow {15} of the sky's colour, the sky's light on the clouds {16}; low decks at least {17} m deep, their creases to the power {18}, kept at least {19}, their billows {20} more over their upper part", LightGain, LightSky, LightGround, BillowFiner, RiseSpeed, SpecOld, AnvilKnobs.x, AnvilKnobs.y, AnvilKnobs.z, AnvilKnobs.w, AnvilCore, SunTint2.x, SunTint2.y, SunTint2.z, HueKept ? "kept" : "rolled out by channel", HazeTint2, SkyTint2, DeckDeep2, DeckCrease2.x, DeckCrease2.y, DeckRelief2);
         }
 #endif
         /// <summary>How long a heap lives, from a puff at the base to gone, in seconds.</summary>
@@ -462,8 +551,17 @@ namespace NaturalWeather
             /// <summary>After everything see-through: what is drawn in front of the clouds (the lightning), and the clouds' picture taken back from the other mods.</summary>
             public CommandBuffer After;
             public RenderTexture Now, NowD, HistA, HistDA, HistB, HistDB, Shown, ShownD;
+            /// <summary>What is told of each line of the skies' walk, before the pixels round it ask (skieskeep.glsl, toldOf).</summary>
+            public RenderTexture Line, News;
+            /// <summary>And how far what is kept can be believed round each (skieskeep.glsl, foretold).</summary>
+            public RenderTexture Trust;
+            /// <summary>What the first half of the skies' walk has found, for the second to light (skies.glsl, PART 5 and 6); as what is drawn into.</summary>
+            public readonly RenderTexture[] Found = new RenderTexture[4];
+            public RenderTargetIdentifier[] FoundAll, NowAll;
+            /// <summary>The second half's own material: the first's values, taken over each frame.</summary>
+            public Material Lit;
             public bool Flip;
-            public Material Walk, Together, Lay, Over, Shadow;
+            public Material Walk, Told, Judged, Together, Lay, Over, Shadow;
             public bool AskedDepth, On;
             /// <summary>When in the camera's drawing the clouds are laid on (see Setup, "first").</summary>
             public CameraEvent When = CameraEvent.BeforeForwardAlpha;
@@ -471,6 +569,8 @@ namespace NaturalWeather
             public CameraEvent EarlyWhen = CameraEvent.AfterDepthTexture;
             // where the camera was last frame (the planet's axes), and how it looked
             public Vector3d PrevAt;
+            public int PrevTwist; public Vector3d PrevTwistFoot;     // (which tornado was drawn then, and where its foot was: the planet's axes)
+            public float PrevTurned;        // (how far a cyclone's core had turned then, radians, its way round in the sign)
             public double PrevUt;
             public Vector3 PrevRight, PrevUp, PrevAhead;
             public bool HavePrev;
@@ -559,6 +659,33 @@ namespace NaturalWeather
                 if (n.Length > 0) b.Append("\n  ").Append(n).Append(" = ").Append(m.GetVector(n).ToString("G7"));
             }
             return b.ToString();
+        }
+#endif
+#if DEV
+        /// <summary>(Development build: "PATH|name,name[],...": the far walk's numbers by name as last set, a list's all where its name ends in [], written to PATH.txt, a line each,
+        /// and the weather's three maps as they lie on the card to PATH.maps: for the lab to draw the very same sky.)</summary>
+        public static string Snapshot(string what)
+        {
+            if (instance == null || instance.far.Walk == null || instance.map.A == null) return "nothing drawn yet";
+            string[] two = what.Split('|');
+            var b = new System.Text.StringBuilder();
+            foreach (string one in two[1].Split(','))
+            {
+                string n = one.Trim();
+                bool list = n.EndsWith("[]");
+                if (list) n = n.Substring(0, n.Length - 2);
+                Vector4[] all = list ? instance.far.Walk.GetVectorArray(n) : new[] { instance.far.Walk.GetVector(n) };
+                if (all == null) continue;
+                b.Append(n);
+                foreach (Vector4 v in all)
+                    for (int k = 0; k < 4; k++) b.Append(' ').Append(v[k].ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+                b.Append('\n');
+            }
+            System.IO.File.WriteAllText(two[0] + ".txt", b.ToString());
+            using (var f = new System.IO.BinaryWriter(System.IO.File.Create(two[0] + ".maps")))
+                foreach (Texture2D t in new[] { instance.map.A, instance.map.B, instance.map.C })
+                    foreach (Color32 q in t.GetPixels32()) { f.Write(q.r); f.Write(q.g); f.Write(q.b); f.Write(q.a); }
+            return "written: " + two[0] + ", the maps " + CloudMap.Wide + " x " + CloudMap.High;
         }
 #endif
         const int LightCells = 128, LightLevels = 3, LightHeights = 32, LightRound = 64;
@@ -662,7 +789,7 @@ namespace NaturalWeather
         static bool cutAsked;
         // the wind at the camera (m/s, the planet's axes; nought held still) and the game's time it was taken at: what carried the
         // clouds since each pass's last frame (Setup; a pass's own time, so a frame it missed is carried too)
-        Vector3d windNow;
+        Vector3d windNow, windMidNow;       // (the low clouds'; and the middle ones')
         double windUt;
         // (the far camera's keeping, as multiples of the release's (Keep, development builds); and held to the screen, for comparing)
         static Vector4 keepSaid = Vector4.one;
@@ -689,9 +816,320 @@ namespace NaturalWeather
         readonly Vector3d[] flashAt = new Vector3d[2];
         readonly float[] flashBright = new float[2], flashDown = new float[2];
         static readonly int idFlashDown = Shader.PropertyToID("_CloudFlashDown");
+        // (and the same as they were last frame, for what is kept from frame to frame to be lit anew where their light has changed
+        // since (cloudskeep.glsl, 2026-11-22))
+        readonly Vector3d[] flashWasAt = new Vector3d[2];
+        readonly float[] flashWasBright = new float[2], flashWasDown = new float[2];
+        int flashesWas;
+        bool strokeWas;
+        CelestialBody flashWasBody;
+        static readonly int idFlashWasA = Shader.PropertyToID("_CloudFlashWasA"), idFlashWasB = Shader.PropertyToID("_CloudFlashWasB"), idFlashWas = Shader.PropertyToID("_CloudFlashWas");
         // (a stroke to the ground against a flash within cloud: how bright it shows on the cloud's base, how far its light
         // spreads there, how far in the rain, and how bright the rain shows in it; see Lightning.Cloud in a development build)
         internal static float StrokeBright = 0.2f, StrokeSpread = 900f, RainSpread = 450f, RainBright = 0.75f;
+        // (how a flash's light is shaded by the cloud between a place and the flash, within a few hundred metres of it, in heaps and
+        // storms' towers (clouds.glsl, 2026-11-23): x, its strength for a stroke; y, how much of the cloud counted there tells; z,
+        // the share of a stroke's light gone on nearly straight, which lights thin places with the flash behind them; w, the
+        // strength for a flash within cloud, whose light is shaded by the cloud close by alone. 1.85 and 0.7 (the morning after;
+        // the night before 2 and 1, when a heap's lobes stood as stacked bands in a stroke's light from the side): the dark under
+        // each lobe, where the lobe below and wider stands between it and the stroke, lighter, the lumps and lee sides kept dark;
+        // and a heap so lit on the whole about as bright as lit evenly (the light a flash adds round the heap of the films'
+        // n_far 32 levels of 255 on the mean of four flashes, against 35 unshaded and 30 the night before). The strength 1.5
+        // for a flash within cloud: the glow it adds to the sky as bright as before (in the films' n_cloud 26 to 39 levels of
+        // 255 on the picture's mean, against 25 to 40 then; at 2.5, 35 to 51; the morning after, with more light on surfaces
+        // turned away from it, FlashLook's w, 26 to 34 against the night's 24 to 32). Nought in x: unshaded, by the distance
+        // alone, as until then (the shader keeps no numbers of its own). See Lightning.Shade in a development build.)
+        internal static Vector4 FlashShade = new Vector4(1.85f, 0.7f, 0.25f, 1.5f);
+        static readonly int idFlashShade = Shader.PropertyToID("_CloudFlashShade");
+        // (which way a heap's surface faces a flash, for its light (clouds.glsl, the morning after, 2026-11-23): x, the share taken
+        // from its lumps 90 m towards a stroke, turrets a hundred metres and more across (above nought a flash within cloud takes
+        // that second look too); y, the share from its lumps 20 m towards it, the rest from the heap without its lumps; z, the
+        // light a surface turned side on or away from a stroke gets, against 1.3 facing it; w, the light one turned away from a
+        // flash within cloud gets. The turrets' share at nought: at 0.6 it changed nothing seen or measured in the films
+        // (heap23e3 against heap23e3x0), and it costs a flash within cloud a second look. 0 0.25 0.3 0.3: as the night before,
+        // when a heap's smooth lobes stood as stacked bands in a stroke's light and more so in a flash's within cloud. See
+        // Lightning.Look in a development build.)
+        internal static Vector4 FlashLook = new Vector4(0f, 0.15f, 0.4f, 0.5f);
+        static readonly int idFlashLook = Shader.PropertyToID("_CloudFlashLook");
+        // (a cloud's underside (clouds.glsl, formOneNear, 2026-11-23, the afternoon): x, how far each of a heap's lobes' undersides
+        // is rounded up towards its edge and into the crease beside it, a share of what the lumps over it stand out by; y, how far
+        // a pad's underside is rounded up into its edge, a share of the pads' depth, and as far in under it; z, how much of the
+        // rounding the cloud without its lumps takes, which says which way its surface faces a flash; w, as x for a pad's lumps.
+        // Nought in x, y and w: level, as until then, when each pad's underside was a smooth flat oval at the base's one height
+        // with a square rim, and from under the low deck at night, lit by a flash, the pads stood as a stack of saucers to the
+        // horizon (flashlook.py's n_cloud and n_far, heap23g and heap23h0). A pad's lumps by twice what they stand out by, not
+        // half: by half (heap23i) the pads were rounded cushions but smooth underneath, their base's relief of some 40 m lost in
+        // the 90 m over which a pad's base thins out; by twice (heap23i2) lumpy cushions. See Clouds.Lobes in a development
+        // build.)
+        static readonly Vector4 UndersideBuilt = new Vector4(0.1f, 0.25f, 1f, 2f);
+        internal static Vector4 Underside = UndersideBuilt;
+        static readonly int idLobes = Shader.PropertyToID("_CloudLobes");
+#if DEV
+        /// <summary>(For the development build: a cloud's underside, "heaps rim smooth pads": how far each of a heap's lobes'
+        /// undersides is rounded up towards its edge, a share of what the lumps over it stand out by; how far a pad's underside
+        /// is rounded up into its edge, a share of the pads' depth; how much of the rounding the cloud without its lumps takes;
+        /// as the first for a pad's lumps. Nothing: as built (Clouds.Underside); "0 0 1 0": level, as until 2026-11-23.)</summary>
+        public static string Lobes(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Vector4 built = UndersideBuilt;
+            Underside = new Vector4(w.Length > 0 ? float.Parse(w[0], inv) : built.x, w.Length > 1 ? float.Parse(w[1], inv) : built.y,
+                                    w.Length > 2 ? float.Parse(w[2], inv) : built.z, w.Length > 3 ? float.Parse(w[3], inv) : built.w);
+            Vector4 s = Underside;
+            return "a heap's lobes rounded up underneath by " + s.x.ToString("0.###", inv) + " of what their lumps stand out by, a pad's by " + s.w.ToString("0.###", inv) + " and into its edge by " + s.y.ToString("0.###", inv) + " of the pads' depth, " + s.z.ToString("0.###", inv) + " of the rounding in the cloud without its lumps";
+        }
+#endif
+        // (A sky little covered (clouds.glsl, formOneNear, 2026-11-23, the night), each nought as until then: x, how much narrower
+        // the middle sky's widest crack between its cloudlets is, a share of a cell (0.42 of one until then); y, how much less the
+        // small noise pushes cloud out of a shape; z, how many times a bank's own depth its lumps may stand out by at most (nought:
+        // no bound); w, how much less far out the large lumps stand. See Clouds.SmallSky in a development build.)
+        // (Built with z 0.5 since 2026-11-24, the rest nought. Day 5 of the eight days pictured at the pad (the usual day, a long low
+        // bank where 0.02 of the sky was covered: a body with a spray of flakes along its far edge) had 9.0 % of its cloud in flakes
+        // under about a degree across as released, 4.5 % with the bank's lumps bounded to half its depth, the fewest of six sets
+        // (pictured a few seconds apart while the sky drifted); photographs of real small cumulus, 0.6 to 1.8 %. x, y and w made
+        // no clear difference on day 3 (the day of many small puffs, held still: no banks then) or day 5, w more flakes, and are left
+        // as they were.)
+        static readonly Vector4 SmallBuilt = new Vector4(0f, 0f, 0.5f, 0f);
+        internal static Vector4 Small = SmallBuilt;
+        static readonly int idSmall = Shader.PropertyToID("_CloudSmall");
+#if DEV
+        /// <summary>(For the development build: a sky little covered, "crack push bank large": how much narrower the middle sky's
+        /// widest crack is (a share of a cell; 0.42 until 2026-11-23), how much less the small noise pushes cloud out, how many times
+        /// a bank's depth its lumps may stand out by (0: no bound), how much less far out the large lumps stand. Nothing: as built;
+        /// "0 0 0 0": as until 2026-11-23.)</summary>
+        public static string SmallSky(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Vector4 built = SmallBuilt;
+            Small = new Vector4(w.Length > 0 ? float.Parse(w[0], inv) : built.x, w.Length > 1 ? float.Parse(w[1], inv) : built.y,
+                                w.Length > 2 ? float.Parse(w[2], inv) : built.z, w.Length > 3 ? float.Parse(w[3], inv) : built.w);
+            Vector4 v = Small;
+            return "a sky little covered: the middle sky's widest crack " + (0.42f - v.x).ToString("0.###", inv) + " of a cell, the small noise's push out "
+                + (1f - v.y).ToString("0.###", inv) + " of its push in, a bank's lumps " + (v.z > 0f ? "no prouder than " + v.z.ToString("0.###", inv) + " of its depth" : "unbounded")
+                + ", the large lumps out by " + (0.2f * (1f - v.w)).ToString("0.###", inv) + " of a lump";
+        }
+#endif
+        // (a low cloud's base and a storm's towers (clouds.glsl, _CloudBase; 2026-11-24, the night), each nought as until then: x, how
+        // far a low heap's, bank's or pad's base is mottled through its lower part by its lumps' own pattern, as the middle sky's
+        // pads are; y, how far a storm's towers' lumps go over to a heap's (lumps on lumps, the largest a third of the great tower's
+        // half-width); z, how much prouder a storm's towers' small lumps stand; w, how deep the mottling reaches (m; 0: 160). Under
+        // day 7's heap ours read 1.3 to 1.5 % mottled (mottle.py), photographs of a cumulus' base from under it 3 to 7 %. Built
+        // mottled through its lower 400 m since the second trial of 2026-11-24 (bil2411, 09:45-09:48), with its pattern from the
+        // noise's Perlin (BlotchBuilt.w): from under a heap 1.93 % and 1.72 % mottled at the two headings, as built 1.65 % and
+        // 1.37 %, the photographs' bases 3.1 to 4.0 % (base-1207 to 1213); no thin bright lines, and the film still (bilf-1, the
+        // motion tool: no flicker, jumps or jitter). Still too even: more wanted.)
+        static readonly Vector4 BaseBuilt = new Vector4(1f, 0f, 0f, 400f);
+        internal static Vector4 BaseLook = BaseBuilt;
+        static readonly int idBase = Shader.PropertyToID("_CloudBase");
+        // (and that mottle's pattern (clouds.glsl, _CloudBlotch; 2026-11-24, the small hours), each nought as until then: x, how many
+        // of the noise's smaller copies coarser it is read; y and z, the range of it taken from none of the base's density to all (0.42
+        // to 0.6 if both nought). Read as the lumps are, its cells' creases cut a heap's base through along thin lines: from under it,
+        // a bright thread wandering across, like a scratch (ce2411_u3_180). And w (07:0x), how much of the pattern is the noise's own
+        // Perlin, the cells taken back out: a base mottled by it rises and falls in soft billows, where read coarser the cells only
+        // softened their lines (tr2411_veins.jpg); its range by nought 0.38 to 0.62. Built from the Perlin since the second trial
+        // of 2026-11-24: see BaseBuilt.)
+        static readonly Vector4 BlotchBuilt = new Vector4(0f, 0f, 0f, 1f);
+        internal static Vector4 Blotch = BlotchBuilt;
+        static readonly int idBlotch = Shader.PropertyToID("_CloudBlotch");
+        // (a storm's towers' shape (clouds.glsl, _CloudTower, eggAt; 2026-11-24, the small hours), nought as until then: x, how far a
+        // storm's and a cyclone's towers go over from eggs, widest three tenths of the way up and undercut below, to a towering
+        // heap's shape, widest a seventh of the way up and nearly upright from the base. Built so since the second trial of
+        // 2026-11-24: a storm 8 km off (bil2411_s0 and s1) stood from its flat base nearly upright, where as eggs its towers were
+        // rounded in under their widest, and photographs of cumulus congestus (congestus-pl-01 and 02) rise straight from a flat
+        // base. And y (10:0x, the development build's), how much of a deep layer's heaps' towering is taken back: nought, as
+        // the weather has it; z (10:2x, the development build's), how much of the smoothing of a towering heap's lumps where the
+        // air has stopped rising is taken back: nought, smoothed as every heap's are.)
+        static readonly Vector4 TowerBuilt = new Vector4(1f, 0f, 0f, 0f);
+        internal static Vector4 TowerLook = TowerBuilt;
+        static readonly int idTower = Shader.PropertyToID("_CloudTower");
+        // (the far field's heaps' tops (clouds.glsl, _CloudFarTop, farInside; 2026-11-24, before dawn), each nought as until then: x,
+        // how far a far heap's top goes over from a point to a dome; y, how far in from its edge it reaches its full height (m, by the
+        // far field's reckoning; 0: 200), level from there; z, how much lower a far heap's top may be (a share of the layer's depth it uses);
+        // w, how high the domed top is (a share of that depth; 0: all of it). Its height rose with the cells'
+        // own value, a cone on each of their points: from the ground the far heaps stood along the horizon as pointed tents (fin8_d1_0).
+        // Built domed, a little lower here and there (1 200 0.3 0.6), since the second trial of 2026-11-24: under the very morning
+        // of the tents (fartop2411_d1, 09:36-09:40) the far heaps on the right of the horizon stood domed and of differing heights,
+        // as the photographs' cumulus towards a horizon do (2013-06-07_15-54-46-cumulus), where as built their tops were flat or
+        // pointed; the film with them drifting still (farf-1: no flicker, jumps or jitter).)
+        static readonly Vector4 FarTopBuilt = new Vector4(1f, 0f, 0.3f, 0.6f);
+        internal static Vector4 FarTop = FarTopBuilt;
+        static readonly int idFarTop = Shader.PropertyToID("_CloudFarTop");
+        // (the middle sky's cloudlets' wisps and holes (clouds.glsl, _CloudWisps; 2026-11-24, 07:1x), each nought as until then: x,
+        // how much of their pattern is the noise's own Perlin and not its cells' layers; y and z, its range from none of a cloudlet's
+        // density to all (0.42 to 0.6 if both nought, 0.38 to 0.62 by x); w, how far each cloudlet is drawn no further out than a
+        // round puff in its cell (2026-11-24, 09:5x). Cut along the cells' creases a thin cloudlet was an angular flake: a band of
+        // altocumulus was a spray of them (fin8_d5_0). The wisps from the Perlin left the flakes as they were (wisp2411_d1 at four
+        // times): their straight sides are their cells' outlines, drawn in by the crack, and w rounds them.)
+        static readonly Vector4 WispsBuilt = new Vector4(0f, 0f, 0f, 0f);
+        internal static Vector4 WispsLook = WispsBuilt;
+        static readonly int idWisps = Shader.PropertyToID("_CloudWisps");
+#if DEV
+        /// <summary>(For the development build: the middle sky's cloudlets' wisps and holes, "billows from to round": how much of
+        /// their pattern is the noise's own Perlin and not its cells (0 to 1), its range from none of a cloudlet's density to all
+        /// (0.42 to 0.6 if both nought; 0.38 to 0.62 with billows 1), and how far each cloudlet is a round puff in its cell and not
+        /// its cell's outline (0 to 1). Nothing: as built; "0 0 0 0": as until 2026-11-24.)</summary>
+        public static string Wisps(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Vector4 built = WispsBuilt;
+            WispsLook = new Vector4(w.Length > 0 ? float.Parse(w[0], inv) : built.x, w.Length > 1 ? float.Parse(w[1], inv) : built.y,
+                                    w.Length > 2 ? float.Parse(w[2], inv) : built.z, w.Length > 3 ? float.Parse(w[3], inv) : built.w);
+            Vector4 v = WispsLook;
+            bool ranged = v.z > v.y;
+            float b = Mathf.Clamp01(v.x);
+            return "the middle sky's cloudlets' wisps " + (b > 0f ? b.ToString("0.##", inv) + " the noise's Perlin (billows) and the rest its cells" : "its cells")
+                + ", from " + (ranged ? v.y : 0.42f - 0.04f * b).ToString("0.###", inv) + " to " + (ranged ? v.z : 0.6f + 0.02f * b).ToString("0.###", inv)
+                + "; each " + (v.w > 0f ? Mathf.Clamp01(v.w).ToString("0.##", inv) + " of the way to a round puff in its cell" : "its cell's outline drawn in by the crack");
+        }
+#endif
+        // (the high cloud's ice (clouds.glsl, _CloudCirrus; 2026-11-24, 07:3x), each nought as until then: x, how much its wisps are
+        // combed into strands, the noise's Perlin drawn out along the wind; y, how thick its ice is (1 as built); z, how much of its
+        // pattern is the noise's Perlin and not its cells' layers. At a little cover the cells' tips were smooth white blobs a
+        // kilometre or two across, likeliest the smooth eggs over the storm in tr2411's pictures. Built in strands, the ice 0.6 as
+        // thick, from the Perlin (1 0.6 1), since the second trial of 2026-11-24: at a fifth of the sky as built the high cloud was a
+        // lumpy white puff (egg2411_0_all), so a thin streak of strands (egg2411_4c_cirrus3), as cirrus is in photographs (Franklin
+        // Farm Park); the film still (cirf-1: no flicker, jumps or jitter). The eggs were not it: the strands left them as they
+        // were under day 1 (fartop2411_d1_high).)
+        static readonly Vector4 CirrusBuilt = new Vector4(1f, 0.6f, 1f, 0f);
+        internal static Vector4 CirrusLook = CirrusBuilt;
+        static readonly int idCirrus = Shader.PropertyToID("_CloudCirrus");
+#if DEV
+        /// <summary>(For the development build: the high cloud's ice, "strands thick billows": how much its wisps are combed into
+        /// strands along the wind (0 to 1), how thick its ice is (1 as built, and so when nought), and how much of its pattern is the
+        /// noise's Perlin and not its cells (0 to 1). Nothing: as built; "0 0 0": as until 2026-11-24.)</summary>
+        public static string Cirrus(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Vector4 built = CirrusBuilt;
+            CirrusLook = new Vector4(w.Length > 0 ? float.Parse(w[0], inv) : built.x, w.Length > 1 ? float.Parse(w[1], inv) : built.y,
+                                     w.Length > 2 ? float.Parse(w[2], inv) : built.z, built.w);
+            Vector4 v = CirrusLook;
+            return "the high cloud's ice: strands " + Mathf.Clamp01(v.x).ToString("0.##", inv) + ", as thick as " + (v.y > 0f ? v.y : 1f).ToString("0.##", inv)
+                + " of built, " + Mathf.Clamp01(v.z).ToString("0.##", inv) + " of its pattern the noise's Perlin";
+        }
+#endif
+#if DEV
+        /// <summary>(For the development build: a low cloud's base and a storm's towers, "mottle towers proud deep": how far a low
+        /// cloud's base is mottled through its lower part (0 to 1), how far a storm's towers' lumps go over to a heap's (0 to 1), how
+        /// much prouder their small lumps stand, how deep the mottling reaches (m; 0: 160). Nothing: as built; "0 0 0 0": as until
+        /// 2026-11-24.)</summary>
+        public static string Bases(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Vector4 built = BaseBuilt;
+            BaseLook = new Vector4(w.Length > 0 ? float.Parse(w[0], inv) : built.x, w.Length > 1 ? float.Parse(w[1], inv) : built.y,
+                                   w.Length > 2 ? float.Parse(w[2], inv) : built.z, w.Length > 3 ? float.Parse(w[3], inv) : built.w);
+            Vector4 v = BaseLook;
+            return "a low cloud's base mottled " + v.x.ToString("0.###", inv) + " through its lower " + (v.w > 0f ? v.w : 160f).ToString("0", inv)
+                + " m; a storm's towers' lumps " + v.y.ToString("0.###", inv) + " of the way to a heap's, their small ones prouder by " + v.z.ToString("0.###", inv);
+        }
+        /// <summary>(For the development build: a low cloud's base's mottle's pattern, "coarser from to billows": how many of the noise's
+        /// smaller copies coarser it is read (2: four times), the range of it taken from none of the base's density to all (0.42 to 0.6
+        /// if both nought; 0.38 to 0.62 with billows 1), and how much of it is the noise's own Perlin and not its cells (0 to 1). Nothing:
+        /// as built; "0 0 0 0": as until 2026-11-24.)</summary>
+        public static string Blotches(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Vector4 built = BlotchBuilt;
+            Blotch = new Vector4(w.Length > 0 ? float.Parse(w[0], inv) : built.x, w.Length > 1 ? float.Parse(w[1], inv) : built.y,
+                                 w.Length > 2 ? float.Parse(w[2], inv) : built.z, w.Length > 3 ? float.Parse(w[3], inv) : built.w);
+            Vector4 v = Blotch;
+            bool ranged = v.z > v.y;
+            float b = Mathf.Clamp01(v.w);
+            return "a low cloud's base's mottle read " + v.x.ToString("0.#", inv) + " smaller copies coarser, "
+                + (b > 0f ? b.ToString("0.##", inv) + " of it the noise's Perlin (billows) and the rest its cells, " : "its cells, ")
+                + "from " + (ranged ? v.y : 0.42f - 0.04f * b).ToString("0.###", inv) + " to " + (ranged ? v.z : 0.6f + 0.02f * b).ToString("0.###", inv);
+        }
+        /// <summary>(For the development build: "storm deep lumps": a storm's towers' shape, how far from eggs (0) to a towering heap's (1),
+        /// how much of a deep layer's heaps' towering is taken back (1: none tower; for finding what day 1's smooth eggs are), and
+        /// how much of a towering heap's lumps' smoothing over some kilometres is taken back (1: none smoothed). Nothing: as built.)</summary>
+        public static string Towers(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            TowerLook = w.Length > 0 ? new Vector4(float.Parse(w[0], inv), w.Length > 1 ? float.Parse(w[1], inv) : TowerBuilt.y,
+                w.Length > 2 ? float.Parse(w[2], inv) : TowerBuilt.z, 0f) : TowerBuilt;
+            return "a storm's towers " + TowerLook.x.ToString("0.###", inv) + " of the way from eggs to a towering heap's shape; "
+                + (TowerLook.y > 0f ? Mathf.Clamp01(TowerLook.y).ToString("0.##", inv) + " of a deep layer's towering taken back" : "a deep layer's heaps tower as the weather has them")
+                + (TowerLook.z > 0f ? "; " + Mathf.Clamp01(TowerLook.z).ToString("0.##", inv) + " of a towering heap's lumps' smoothing taken back" : "");
+        }
+        /// <summary>(For the development build: the far field's heaps' tops, "dome reach lower high": how far from a point (0) to a dome
+        /// (1), how far in from its edge a heap reaches its full height (m, by the far field's reckoning; 0: 200), how much lower a far
+        /// heap's top may be (0 to 1), how high the domed top is (a share of the depth used; 0: all of it). Nothing:
+        /// as built; "0 0 0": as until 2026-11-24.)</summary>
+        public static string FarTops(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Vector4 built = FarTopBuilt;
+            FarTop = new Vector4(w.Length > 0 ? float.Parse(w[0], inv) : built.x, w.Length > 1 ? float.Parse(w[1], inv) : built.y,
+                                 w.Length > 2 ? float.Parse(w[2], inv) : built.z, w.Length > 3 ? float.Parse(w[3], inv) : built.w);
+            Vector4 v = FarTop;
+            return "the far field's heaps' tops " + v.x.ToString("0.###", inv) + " of the way from a point to a dome, level from "
+                + (v.y > 0f ? v.y : 200f).ToString("0", inv) + " m in, lower by up to " + v.z.ToString("0.###", inv) + ", "
+                + (v.w > 0f ? v.w : 1f).ToString("0.###", inv) + " of the depth high";
+        }
+#endif
+        // (The low layer's pads joined underneath where its raft is closed (clouds.glsl, padsJoined, 2026-11-24, the night): x, how
+        // high from the layer's base, a share of the pads' depth; y, z, the cover over which they come to be joined, from y, wholly
+        // by z (in a raft it is 0.74 to 0.95, outside one a thirtieth of the sky's); w, how much of each pad's rise of its base by
+        // chance is kept where they are (a going pad's, by half its depth, is kept whole: pulled down too, as on the morning of
+        // 2026-11-24, it hung under a raft's edge by day as a spray of flakes; and since 15:0x, as it goes, its rise by chance too,
+        // taken from a numpy copy of the pads, flakesim.py, for the two flakes and a sliver still there, deck24s, and filmed,
+        // deck24k: nothing changed that shows, see PadsEdge), the rest evened out down to the layer's base, and from 1 to 2 how far
+        // it is evened out up to the highest such rise instead (2: all of it, 30 m; 2026-11-24, 10:2x: no pad's base lower than its
+        // own, and filmed, deck24u,
+        // no flakes, but at night the cushions near as not joined, every pad's lowest 30 m gone; a floor at that level, as the
+        // layer's base is when evened out down, changed nothing that shows, deck24f, and was taken out again).
+        // Nought in x: each pad standing alone down to its
+        // base, as until then, when from under a closed deck at night, lit by a flash, the pads stood as a stack of cushions to the
+        // horizon (flashlook.py's n_far and n_cloud, heap23i2). See Clouds.Deck in a development build.)
+        static readonly Vector4 PadsBuilt = new Vector4(0.3f, 0.5f, 0.75f, 0f);
+        internal static Vector4 Pads = PadsBuilt;
+        static readonly int idPads = Shader.PropertyToID("_CloudPads");
+        // (And for the flakes at a raft's edge (clouds.glsl, formOneNear's lifted; 2026-11-24, 17:4x): x, how far in from an edge of
+        // the pads' join with no pad joined across it (a raft's ragged edge, a hole in it) a pad's base keeps its own rise by chance
+        // where joined, m; y, how much a growing pad keeps its rise by chance as it grows (0 to 1), as a going pad's is kept as it
+        // goes. Filmed 19:26-19:48, deck24e: within 280 m, by day under a raft's edge only not joined's one faint puff where the
+        // flakes were, the night's merge kept, from above a raft's edges as not joined (the faint skirt round them gone); within
+        // 140 m a little more of the puff; y 1 changed nothing. So x 280 as built since (clouds.glsl's comment, both nought as
+        // built, to be put right at its next compile), y nought. See Clouds.Deck's fifth and sixth in a development build.)
+        static readonly Vector4 PadsEdgeBuilt = new Vector4(280f, 0f, 0f, 0f);
+        internal static Vector4 PadsEdge = PadsEdgeBuilt;
+        static readonly int idPadsEdge = Shader.PropertyToID("_CloudPadsEdge");
+#if DEV
+        /// <summary>(For the development build: the low layer's pads joined underneath, "high from to kept": how high from the
+        /// layer's base, a share of the pads' depth; the cover from which they begin to be joined and by which wholly; how much of
+        /// each pad's rise of its base by chance is kept there (a going pad's is kept whole, and as it goes its rise by chance
+        /// too), the rest evened out down to the layer's base, and from 1 to 2 how far it is evened out up to the highest such
+        /// rise instead (30 m). Nothing: as built (Clouds.Pads); "0": not joined, as until 2026-11-24.)</summary>
+        public static string Deck(string arg)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string[] w = (arg ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Vector4 built = PadsBuilt;
+            Pads = new Vector4(w.Length > 0 ? float.Parse(w[0], inv) : built.x, w.Length > 1 ? float.Parse(w[1], inv) : built.y,
+                               w.Length > 2 ? float.Parse(w[2], inv) : built.z, w.Length > 3 ? float.Parse(w[3], inv) : built.w);
+            PadsEdge = new Vector4(w.Length > 4 ? float.Parse(w[4], inv) : PadsEdgeBuilt.x, w.Length > 5 ? float.Parse(w[5], inv) : PadsEdgeBuilt.y,
+                                   PadsEdgeBuilt.z, PadsEdgeBuilt.w);
+            Vector4 v = Pads;
+            return v.x > 0f ? "the low layer's pads joined underneath, up " + v.x.ToString("0.###", inv) + " of their depth, where the cover is from "
+                + v.y.ToString("0.###", inv) + " (wholly by " + v.z.ToString("0.###", inv) + "), each pad's rise of its base by chance "
+                + (v.w <= 1f ? "kept by " + v.w.ToString("0.###", inv) + " (a going pad's as it goes), the rest evened out down to the layer's base"
+                   : "evened out up to the highest (30 m) by " + Mathf.Min(v.w - 1f, 1f).ToString("0.###", inv))
+                + (PadsEdge.x > 0f ? ", kept whole within " + PadsEdge.x.ToString("0", inv) + " m of a free edge of the join" : "")
+                + (PadsEdge.y > 0f ? ", a growing pad's kept by " + Mathf.Min(PadsEdge.y, 1f).ToString("0.##", inv) + " as it grows" : "")
+                : "the low layer's pads standing alone down to their base, as until 2026-11-24";
+        }
+#endif
+        // (the colour of a flash's light on the clouds and in the rain. See Lightning.Tint in a development build.)
+        internal static Vector3 FlashColour = new Vector3(0.89f, 0.77f, 1f);
 
         const double NoiseLength = 9000.0;      // metres to one repeat of the large noise (the small one is 9 times finer)
         // The camera's place in the noise wraps round only every 207 lengths of it (1863 km): 207 is a whole number of each of the
@@ -702,23 +1140,25 @@ namespace NaturalWeather
         const int Shadow = 512;                 // dots along each side of the shadow's square
 
         // ---------------------------------------------------------------- shader names
+        static readonly int[] idFound = { Shader.PropertyToID("_SkyFoundA"), Shader.PropertyToID("_SkyFoundB"), Shader.PropertyToID("_SkyFoundC"), Shader.PropertyToID("_SkyFoundD") };
         static readonly int idStage = Shader.PropertyToID("_CloudStage"), idCam = Shader.PropertyToID("_CloudCam"), idHigh = Shader.PropertyToID("_CloudHigh"),
             idRight = Shader.PropertyToID("_CloudRight"), idUp = Shader.PropertyToID("_CloudUp"), idAhead = Shader.PropertyToID("_CloudAhead"),
             idFixedX = Shader.PropertyToID("_CloudFixedX"), idFixedY = Shader.PropertyToID("_CloudFixedY"), idFixedZ = Shader.PropertyToID("_CloudFixedZ"),
             idNoise = Shader.PropertyToID("_CloudNoise"), idDrift = Shader.PropertyToID("_CloudDrift"), idShell = Shader.PropertyToID("_CloudShell"),
+            idWorld = Shader.PropertyToID("_NaturalLightWorld"), idWorldLight = Shader.PropertyToID("_NaturalLightWorldLight"), idAirSun = Shader.PropertyToID("_SkyAirSun"),
             idLook = Shader.PropertyToID("_CloudLook"), idLight2 = Shader.PropertyToID("_CloudLight2"), idDeck2 = Shader.PropertyToID("_CloudDeck2"), idSpec = Shader.PropertyToID("_CloudSpec"), idAnvil = Shader.PropertyToID("_CloudAnvil"), idSun = Shader.PropertyToID("_CloudSun"), idSunTint = Shader.PropertyToID("_CloudSunTint"), idMoon = Shader.PropertyToID("_CloudMoon"),
             idSky = Shader.PropertyToID("_CloudSky"), idGround = Shader.PropertyToID("_CloudGround"), idAir = Shader.PropertyToID("_CloudAir"), idAirHigh = Shader.PropertyToID("_CloudAirHigh"),
             idHaze = Shader.PropertyToID("_CloudHaze"), idFlashA = Shader.PropertyToID("_CloudFlashA"), idFlashB = Shader.PropertyToID("_CloudFlashB"), idHoleA = Shader.PropertyToID("_CloudHoleA"), idHoleB = Shader.PropertyToID("_CloudHoleB"), idHoleC = Shader.PropertyToID("_CloudHoleC"),
             idField = Shader.PropertyToID("_CloudField"), idFieldA = Shader.PropertyToID("_CloudFieldA"), idFieldB = Shader.PropertyToID("_CloudFieldB"),
             idFieldLevA = Shader.PropertyToID("_CloudFieldLevA"), idFieldLevB = Shader.PropertyToID("_CloudFieldLevB"), idFieldLevC = Shader.PropertyToID("_CloudFieldLevC"), idFieldLevD = Shader.PropertyToID("_CloudFieldLevD"),
-            idFlashTint = Shader.PropertyToID("_CloudFlashTint"), idPrevAt = Shader.PropertyToID("_CloudPrevAt"), idPrevRight = Shader.PropertyToID("_CloudPrevRight"),
+            idFlashTint = Shader.PropertyToID("_CloudFlashTint"), idPrevAt = Shader.PropertyToID("_CloudPrevAt"), idPrevMid = Shader.PropertyToID("_CloudPrevMid"), idPrevIce = Shader.PropertyToID("_CloudPrevIce"), idPrevRight = Shader.PropertyToID("_CloudPrevRight"),
             idPrevUp = Shader.PropertyToID("_CloudPrevUp"), idPrevAhead = Shader.PropertyToID("_CloudPrevAhead"), idShadowAt = Shader.PropertyToID("_CloudShadowAt"),
             idShadowX = Shader.PropertyToID("_CloudShadowX"), idShadowY = Shader.PropertyToID("_CloudShadowY"), idSunFixed = Shader.PropertyToID("_CloudSunFixed"),
-            idSheet = Shader.PropertyToID("_CloudSheet"), idOver = Shader.PropertyToID("_CloudOver"), idVeilUp = Shader.PropertyToID("_CloudVeilUp"), idShadeAt = Shader.PropertyToID("_CloudShadeAt"),
+            idSheet = Shader.PropertyToID("_CloudSheet"), idOver = Shader.PropertyToID("_CloudOver"), idShow = Shader.PropertyToID("_SkyShow"), idVeilUp = Shader.PropertyToID("_CloudVeilUp"), idShadeAt = Shader.PropertyToID("_CloudShadeAt"),
             idShadeX = Shader.PropertyToID("_CloudShadeX"), idShadeY = Shader.PropertyToID("_CloudShadeY"), idShade = Shader.PropertyToID("_CloudShade"),
             idShadeSun = Shader.PropertyToID("_CloudShadeSun"), idShadeTint = Shader.PropertyToID("_CloudShadeTint"), idStreets = Shader.PropertyToID("_CloudStreets"), idAlong = Shader.PropertyToID("_CloudAlong"),
             idShape = Shader.PropertyToID("_CloudShape"), idDetail = Shader.PropertyToID("_CloudDetail"), idMap = Shader.PropertyToID("_CloudMap"),
-            idMapB = Shader.PropertyToID("_CloudMapB"), idMapC = Shader.PropertyToID("_CloudMapC"), idLut = Shader.PropertyToID("_CloudAirLut"), idNow = Shader.PropertyToID("_CloudNow"),
+            idMapB = Shader.PropertyToID("_CloudMapB"), idMapC = Shader.PropertyToID("_CloudMapC"), idLut = Shader.PropertyToID("_CloudAirLut"), idNow = Shader.PropertyToID("_CloudNow"), idLine = Shader.PropertyToID("_CloudLine"), idNews = Shader.PropertyToID("_CloudNews"), idTrust = Shader.PropertyToID("_CloudTrust"),
             idNowD = Shader.PropertyToID("_CloudNowD"), idHist = Shader.PropertyToID("_CloudHist"), idHistD = Shader.PropertyToID("_CloudHistD"),
             idShadowMap = Shader.PropertyToID("_CloudShadowMap"),
             idWeatherShadowMap = Shader.PropertyToID("_WeatherShadowMap"), idWeatherShadowAt = Shader.PropertyToID("_WeatherShadowAt"), idWeatherShadowX = Shader.PropertyToID("_WeatherShadowX"),
@@ -739,7 +1179,7 @@ namespace NaturalWeather
 
         public static string Folder => KSPUtil.ApplicationRootPath + "GameData/NaturalWeather/PluginData/";
 
-        static Shader[] Load(string file)
+        internal static Shader[] Load(string file)
         {
             string path = Folder + file;
             if (!File.Exists(path)) return null;
@@ -750,10 +1190,18 @@ namespace NaturalWeather
             return found;
         }
 
-        static Shader Pick(Shader[] found, string name)
+        internal static Shader Pick(Shader[] found, string name)
         {
             if (found != null) foreach (Shader one in found) if (one != null && one.name == name && one.isSupported) return one;
             return null;
+        }
+
+        /// <summary>The skies grown beforehand (Skies.cs) begun to be read, once: at the main menu (SkiesAhead), or here in flight.</summary>
+        internal static void SkiesBegin()
+        {
+            if ((Weather.On != null && !Weather.On) || (CloudsPage.On != null && !CloudsPage.On)) return;
+            if (!tried) LoadShaders();
+            if (walkShader != null) Skies.Begin(sheet);
         }
 
         static void LoadShaders()
@@ -1098,6 +1546,8 @@ namespace NaturalWeather
         void OnDestroy()
         {
             Keystone.Weather.Flashed -= OnFlash;
+            if (instance == this) { Keystone.Weather.Measured = null; Keystone.Weather.Round = null; }
+            CloudsRound.Drop();
             GameEvents.onVesselChange.Remove(OnVesselChange);
             Camera.onPreCull -= BeforeCamera;
             Camera.onPostRender -= AfterCamera;
@@ -1112,6 +1562,7 @@ namespace NaturalWeather
             Shader.SetGlobalVector(idOthers, Vector4.zero);
             if (shadowMap != null) { shadowMap.Release(); Destroy(shadowMap); shadowMap = null; }
             if (shadowMapB != null) { shadowMapB.Release(); Destroy(shadowMapB); shadowMapB = null; }
+            if (lineMap != null) { lineMap.Release(); Destroy(lineMap); lineMap = null; lineFor = null; }
             if (shadowWalk != null) Destroy(shadowWalk);
             FreeHeaps();
             if (heapsWalk != null) Destroy(heapsWalk);
@@ -1160,12 +1611,19 @@ namespace NaturalWeather
         static CameraEvent EarlyFor(Camera cam) =>
             cam.actualRenderingPath == RenderingPath.DeferredShading ? CameraEvent.BeforeLighting : CameraEvent.AfterDepthTexture;
 
+        static void FreeFound(Pass p)
+        {
+            for (int n = 0; n < 4; n++) if (p.Found[n] != null) { p.Found[n].Release(); Destroy(p.Found[n]); p.Found[n] = null; }
+            p.FoundAll = null;
+        }
+
         static void Free(Pass p)
         {
-            foreach (RenderTexture t in new[] { p.Now, p.NowD, p.HistA, p.HistDA, p.HistB, p.HistDB, p.Shown, p.ShownD }) if (t != null) { t.Release(); Destroy(t); }
-            p.Now = p.NowD = p.HistA = p.HistDA = p.HistB = p.HistDB = p.Shown = p.ShownD = null;
-            foreach (Material m in new[] { p.Walk, p.Together, p.Lay, p.Over, p.Shadow }) if (m != null) Destroy(m);
-            p.Walk = p.Together = p.Lay = p.Over = p.Shadow = null;
+            foreach (RenderTexture t in new[] { p.Now, p.NowD, p.Line, p.News, p.Trust, p.HistA, p.HistDA, p.HistB, p.HistDB, p.Shown, p.ShownD }) if (t != null) { t.Release(); Destroy(t); }
+            p.Now = p.NowD = p.Line = p.News = p.Trust = p.HistA = p.HistDA = p.HistB = p.HistDB = p.Shown = p.ShownD = null;
+            foreach (Material m in new[] { p.Walk, p.Lit, p.Told, p.Judged, p.Together, p.Lay, p.Over, p.Shadow }) if (m != null) Destroy(m);
+            p.Walk = p.Lit = p.Told = p.Judged = p.Together = p.Lay = p.Over = p.Shadow = null;
+            FreeFound(p);
             if (p.Draw != null) p.Draw.Release();
             if (p.Shade != null) p.Shade.Release();
             if (p.After != null) p.After.Release();
@@ -1361,7 +1819,7 @@ namespace NaturalWeather
             if (cam != null && traceLeft > 0 && traceOrder.Length < 400) traceOrder.Append(traceOrder.Length > 0 ? ", " : "").Append(cam.name);
             if (due && cam != null && (Names.Is(cam, "Camera 01") || Names.Is(cam, "Camera 00"))) traceWho = cam.name;
 #endif
-            if (due && cam != null && (Names.Is(cam, "Camera 01") || Names.Is(cam, "Camera 00"))) { due = false; Frame(); }
+            if (due && cam != null && (sightBy != null ? cam == sightBy : Names.Is(cam, "Camera 01") || Names.Is(cam, "Camera 00"))) { due = false; Frame(); }
 #if DEV
             if (cam != null && cam == lateCam && Time.frameCount == lateFrame)
             {
@@ -1388,8 +1846,11 @@ namespace NaturalWeather
         /// almost all from the sun, and the shadow, which puts each place right as the game's own shaders share the light between
         /// the sun and the sky, could not give it back: under any cloud's shade the ground went dark all over (seen on the PC with
         /// Deferred 1.3.5, 2026-10-24). There the sun is left as it is, and the shadow laid on place by place.
+        /// But for when Natural Light sees to the light from all round there too (its SkyFill, since 2026-12-28): then the two are
+        /// shared as in the game's own order, and the sun is dimmed. Left at its full strength it shone through Parallax's grass in
+        /// the rain, a band of bright yellow flecks all round the launch site, and three sevenths of it stayed on everything else.
         /// </summary>
-        static bool DimsFor(Camera cam) => cam.actualRenderingPath != RenderingPath.DeferredShading;
+        static bool DimsFor(Camera cam) => cam.actualRenderingPath != RenderingPath.DeferredShading || Keystone.Weather.RoundLit;
 
         void Undim()
         {
@@ -1417,8 +1878,9 @@ namespace NaturalWeather
             if (!Drawing || shadowMap == null || !shadowMap.IsCreated()) return;
             Vessel v = FlightGlobals.ActiveVessel;
             CelestialBody body = FlightGlobals.currentMainBody;
-            if (v == null || body == null || shadowSide <= 0.0) return;
-            Vector3d p = v.CoMD - body.position;
+            if ((v == null && !Weather.AtCenter) || body == null || shadowSide <= 0.0) return;
+            // (at the space center the camera's)
+            Vector3d p = v != null ? v.CoMD - body.position : (Vector3d)FlightCamera.fetch.mainCamera.transform.position - body.position;
             // (Whose light the scene is drawn in: the craft's, or the camera's while it is far from the craft, as Photo Studio's and
             // Cinema Camera's views can be. From 6 km over a rocket standing in a cloud's shade, every sunlit gap of the sea below
             // was drawn dull and without its glitter, in the rocket's shade (2026-10-18). Over 1.5 km off the camera's, back to the
@@ -1432,19 +1894,23 @@ namespace NaturalWeather
                 if (byCamera) p = c;
             }
             double h = p.magnitude - body.Radius;
-            if (shadowRead == null) shadowRead = new Readback(1, 1, true);
-            // (an answer that has come back: the shadow's column under where the craft was then, the craft's height now)
-            if (shadowRead.Take(out object _))
-            {
-                Color m = shadowRead.Pixel();
-                float lowest = m.g * 1000f, highest = m.b * 1000f;
-                float above = m.r * Mathf.Clamp01((highest - (float)h) / Mathf.Max(highest - lowest, 60f));
-                sunAbove = float.IsNaN(above) ? 1f : Mathf.Exp(-above);
-            }
+            SunLat = body.GetLatitude(body.position + p); SunLon = body.GetLongitude(body.position + p); SunAlt = h;
+            if (shadowRead == null) shadowRead = new Readback(LineHeights, 1, true);
+            // (an answer that has come back: of the line through where the craft was then, for the craft's height now)
+            Answer(h);
             if (!shadowRead.Later && (frame & 3) != 0) return;
             Vector3d up = p.normalized;
             double sunUp = Vector3d.Dot(up, (Vector3d)sunNow);
             if (sunUp < -0.03) { sunAbove = 1f; return; }
+            // (with the skies grown beforehand, that line alone, by its heights)
+            if (lineFor != null && lineMap != null && lineMap.IsCreated())
+            {
+#if DEV
+                if (skipRead) return;
+#endif
+                if (lineFor.Body == body) { shadowRead.Ask(lineMap, 0, 0, LineHeights, 1, lineFor); if (!shadowRead.Later) Answer(h); }
+                return;
+            }
             Vector3d g = p - (Vector3d)sunNow * ((h - groundHeight) / Math.Max(sunUp, 0.06));
             Vector3d mid = SceneOf(body, shadowMid);
             Vector3d rel = g - mid;
@@ -1453,16 +1919,145 @@ namespace NaturalWeather
 #if DEV
             if (skipRead) return;
 #endif
-            shadowRead.Ask(shadowMap, Mathf.Clamp((int)(sx * Shadow), 0, Shadow - 1), Mathf.Clamp((int)(sy * Shadow), 0, Shadow - 1), 1, 1);
+            var under = asked[askedAt++ & 31] ?? (asked[(askedAt - 1) & 31] = new SunColumn());
+            under.Lat = body.GetLatitude(body.position + g); under.Lon = body.GetLongitude(body.position + g); under.Body = body; under.At = Time.time; under.Ut = Planetarium.GetUniversalTime(); under.Frame = Time.frameCount - 1; under.Line = false;
+            shadowRead.Ask(shadowMap, Mathf.Clamp((int)(sx * Shadow), 0, Shadow - 1), Mathf.Clamp((int)(sy * Shadow), 0, Shadow - 1), 1, 1, under);
             // (read at once, the answer is here now)
-            if (!shadowRead.Later && shadowRead.Take(out object _))
-            {
-                Color m = shadowRead.Pixel();
-                float lowest = m.g * 1000f, highest = m.b * 1000f;
-                float above = m.r * Mathf.Clamp01((highest - (float)h) / Mathf.Max(highest - lowest, 60f));
-                sunAbove = float.IsNaN(above) ? 1f : Mathf.Exp(-above);
-            }
+            if (!shadowRead.Later) Answer(h);
         }
+        void Answer(double high)
+        {
+            if (!shadowRead.Take(out object where)) return;
+            SunColumn it = Found(where as SunColumn, shadowRead);
+            if (it != null) sunAbove = Mathf.Exp(-OverIt(it, (float)high));
+        }
+        // ((2026-12-28) What has been read so, kept: the cloud along the lines to the sun the craft has crossed, each by where it meets the
+        // ground, and how high the cloud on it begins and ends, so that it answers for every height on that line. A rocket's trail stands
+        // on the very lines its rocket went through. Until then all of it within a mile was lit as the rocket was, a second and more
+        // behind, and a trail that came up out of a storm into full sun stayed dark grey for hundreds of metres.)
+        // (Frame: the one whose clouds it shows. Line: it has how much cloud is over each of LineHeights heights, from From to To; else the total, and where it begins and ends)
+        sealed class SunColumn { public CelestialBody Body; public double Lat, Lon; public float Tau, Low, High, At = -1e9f; public double Ut = -1e12; public int Frame = -1; public bool Line; public float From, To; public float[] Over; }
+        readonly SunColumn[] asked = new SunColumn[32], columns = new SunColumn[64];
+        // ((2026-12-29) The line to the sun through the craft, by itself: how much cloud is over each of so many of its heights, drawn with the shadow's map every frame (skies.glsl, stage 8). The map has one number for a
+        // line, and where its cloud begins and ends: with one deck under a rocket and another over it, all that lay between was taken for cloud, and a rocket in full sun over the lower was as dark as inside it, its trail too.)
+        const int LineHeights = 64;
+        RenderTexture lineMap;
+        MaterialPropertyBlock lineBlock;
+        SunColumn lineFor;          // (what the strip drawn last is of; none: it is not drawn)
+
+        /// <summary>How much cloud (optical depth) a column has over a height.</summary>
+        static float OverIt(SunColumn c, float high)
+        {
+            if (!c.Line) return c.Tau * Mathf.Clamp01((c.High - high) / Mathf.Max(c.High - c.Low, 60f));
+            float at = (high - c.From) / Mathf.Max(c.To - c.From, 1f) * LineHeights - 0.5f;
+            if (at >= LineHeights - 1) return c.Over[LineHeights - 1] * Mathf.Clamp01(LineHeights - 0.5f - at);
+            int i = Mathf.Clamp((int)at, 0, LineHeights - 2);
+            return Mathf.Lerp(c.Over[i], c.Over[i + 1], at - i);
+        }
+        int askedAt, columnAt;
+        const float ColumnsApart = 60f, ColumnsLast = 90f;
+        // (Read before this frame, they are of clouds that stand there no more: the clock was set on, or a map of another time laid on whole. And how fast the low clouds and the middle ones go, eastward and northward: a
+        // column goes along with its cloud, as the smoke does in the same wind. Until 2026-12-29 a column stood where it was read and was dated by when the card's answer came, so that after a jump of the clock the smoke had a
+        // third of the light of the sky before, for half a minute)
+        int columnsFrom = -1, columnsMap = -1;
+        double columnsUt = double.NaN;
+        float columnsFound;         // (when the last of them was read)
+        Vector2d columnsLow, columnsMid;
+
+        // (its age by whichever clock went further: the game's own runs on by hours when the player warps to the morning, and the clouds with it. Until
+        // then the smoke of a launch right after that was lit through the evening's clouds for a minute: grey dust on a pad in full sun)
+        static float AgeOf(SunColumn c, double ut) { return Time.time < c.At ? 1e9f : Mathf.Max(Time.time - c.At, (float)Math.Min(Math.Abs(ut - c.Ut), 1e9)); }
+
+        SunColumn Found(SunColumn where, Readback read)
+        {
+            Color m = read.Pixel();
+            if (where == null || where.Body == null || where.Frame < columnsFrom || float.IsNaN(m.r + m.g + m.b)) return null;
+            double ut = where.Ut;
+            // (one is kept every so many metres, or every half minute; the place after it holds the newest, wherever the craft is)
+            SunColumn kept = columns[columnAt];
+            bool next = kept == null || kept.Body != where.Body || kept.Frame < columnsFrom || AgeOf(kept, ut) > 30f || Apart2(kept, where.Lat, where.Lon, ut) > ColumnsApart * ColumnsApart;
+            if (next) columnAt = (columnAt + 1) & 63;
+            int slot = next ? columnAt : (columnAt + 1) & 63;
+            SunColumn c = columns[slot] ?? (columns[slot] = new SunColumn());
+            c.Body = where.Body; c.Lat = where.Lat; c.Lon = where.Lon; c.At = where.At; c.Ut = ut; c.Frame = where.Frame; c.Tau = m.r; c.Low = m.g * 1000f; c.High = m.b * 1000f; c.Line = where.Line; c.From = where.From; c.To = where.To;
+            if (c.Line)
+            {
+                if (c.Over == null) c.Over = new float[LineHeights];
+                for (int i = 0; i < LineHeights; i++) { float over = read.Pixel(i).r; c.Over[i] = float.IsNaN(over) ? 0f : over; }
+                // (Low: the height half of it is over: which of the layers it is of, for the wind it goes with)
+                int half = 0; while (half < LineHeights - 1 && c.Over[half] > 0.5f * c.Over[0]) half++;
+                c.Low = Mathf.Lerp(c.From, c.To, (half + 0.5f) / LineHeights);
+            }
+            // (and those near by go along with what it says, the nearer the more: on the pad on a calm day the last one kept stood for half a minute within some metres of the place, and said still what the sky had been when it
+            // was read; 30 m, where a dot of the shadow's map is a hundred)
+            float since = Mathf.Clamp01(1f - Mathf.Exp((columnsFound - where.At) / 0.2f)); columnsFound = where.At;
+            foreach (SunColumn k in columns)
+            {
+                if (k == null || k == c || k.Body != where.Body || k.Frame < columnsFrom || k.Line != c.Line) continue;
+                float near = since * Mathf.Exp(-Apart2(k, where.Lat, where.Lon, ut) / 900f);
+                if (near < 1e-4f) continue;
+                if (k.Line) for (int i = 0; i < LineHeights; i++) k.Over[i] = Mathf.Lerp(k.Over[i], OverIt(c, Mathf.Lerp(k.From, k.To, (i + 0.5f) / LineHeights)), near);
+                else { k.Tau = Mathf.Lerp(k.Tau, c.Tau, near); k.Low = Mathf.Lerp(k.Low, c.Low, near); k.High = Mathf.Lerp(k.High, c.High, near); }
+            }
+            return c;
+        }
+
+#if DEV
+        /// <summary>(Development build: every column of cloud kept, as MeasuredAt weighs it for the craft.)</summary>
+        public static string Columns()
+        {
+            Clouds c = instance; Vessel v = FlightGlobals.ActiveVessel;
+            if (c == null || v == null) return "no clouds";
+            CelestialBody body = v.mainBody; Vector3d p = v.CoMD - body.position; double h = p.magnitude - body.Radius, sunUp = Vector3d.Dot(p.normalized, (Vector3d)c.sunNow), ut = Planetarium.GetUniversalTime();
+            Vector3d g = body.position + p - (Vector3d)c.sunNow * ((h - c.groundHeight) / Math.Max(sunUp, 0.06));
+            double lat = body.GetLatitude(g), lon = body.GetLongitude(g);
+            var s = new System.Text.StringBuilder(); s.Append("frame ").Append(Time.frameCount).Append(", from ").Append(c.columnsFrom).Append(", wind ").Append(c.columnsLow.x.ToString("F1")).Append(' ').Append(c.columnsLow.y.ToString("F1")).Append(", ut ").Append(ut.ToString("F1")).Append(", scene ").Append(c.sunAbove.ToString("F3"));
+            for (int i = 0; i < c.columns.Length; i++)
+            {
+                SunColumn k = c.columns[i]; if (k == null || k.Body != body || AgeOf(k, ut) > ColumnsLast) continue;
+                s.Append(" | ").Append(i).Append(i == c.columnAt ? "*" : "").Append(": ").Append(Mathf.Sqrt(c.Apart2(k, lat, lon, ut)).ToString("F0")).Append(" m, ").Append(AgeOf(k, ut).ToString("F1")).Append(" s, tau ").Append((k.Line ? k.Over[0] : k.Tau).ToString("F2")).Append(" here ").Append(OverIt(k, (float)h).ToString("F2")).Append(k.Line ? " line " : " ").Append(k.Low.ToString("F0")).Append('-').Append((k.Line ? k.To : k.High).ToString("F0")).Append(", frame ").Append(k.Frame);
+            }
+            return s.ToString();
+        }
+#endif
+        // (how far a place is from where a column's cloud has gone by now, squared)
+        float Apart2(SunColumn c, double lat, double lon, double ut)
+        {
+            Vector2d gone = (c.Low > 2600f ? columnsMid : columnsLow) * (ut - c.Ut);
+            double n = (lat - c.Lat) * (Math.PI / 180.0) * c.Body.Radius - gone.y, e = (lon - c.Lon) * (Math.PI / 180.0) * c.Body.Radius * Math.Cos(lat * (Math.PI / 180.0)) - gone.x;
+            return (float)(n * n + e * e);
+        }
+
+        /// <summary>The shares of the sun and the sky at a place, put right by the columns of cloud measured near the line from there to the sun (Keystone's Weather.Measured).</summary>
+        static Vector2 MeasuredAt(CelestialBody body, Vector3d world, Vector2 told)
+        {
+            Clouds c = instance;
+            if (c == null || !Drawing || body == null) return told;
+            Vector3d p = world - body.position, up = p.normalized;
+            double h = p.magnitude - body.Radius, sunUp = Vector3d.Dot(up, (Vector3d)c.sunNow);
+            if (sunUp < 0.03) return told;
+            Vector3d g = body.position + p - (Vector3d)c.sunNow * ((h - c.groundHeight) / Math.Max(sunUp, 0.06));
+            double lat = body.GetLatitude(g), lon = body.GetLongitude(g);
+            float sum = 0f, by = 0f, least = 1e12f; double ut = Planetarium.GetUniversalTime();
+            foreach (SunColumn k in c.columns)
+            {
+                if (k == null || k.Body != body || k.Frame < c.columnsFrom) continue;
+                float age = AgeOf(k, ut);
+                if (age > ColumnsLast) continue;
+                float d2 = c.Apart2(k, lat, lon, ut), old = Mathf.Clamp01((ColumnsLast - age) / 30f);
+                if (d2 > 490000f) continue;
+                // (the nearest say the most by far: 60 m off counts for a fiftieth of the one the place itself lies under)
+                float close = 1f / (1f + d2 / 625f), w = close * close * old / (1f + age / 30f), above = OverIt(k, (float)h);
+                sum += w * Mathf.Exp(-above); by += w; least = Mathf.Min(least, d2 / Mathf.Max(old * old, 1e-3f));
+            }
+            if (by <= 0f) return told;
+            // (and what fog and dust in the air itself take of it, which are not in the shadow map)
+            Provider.InTheAir(body, body.GetLatitude(world), body.GetLongitude(world), h, out float airSun, out _);
+            float sure = 1f - Noise.Smooth(250f, 700f, Mathf.Sqrt(least)), sun = sum / by * airSun;
+            // (where the sun does come through, the place lies out of the cloud the weather tells of there, and half the sky or more is open to it, or white with sunlit cloud)
+            return new Vector2(Mathf.Lerp(told.x, sun, sure), Mathf.Lerp(told.y, Mathf.Max(told.y, 0.75f), sure * sun));
+        }
+
         Readback shadowRead;
         bool byCamera;          // the shade read under the camera, far from the craft (see Update)
 
@@ -1571,6 +2166,53 @@ namespace NaturalWeather
 
         static bool LightFresh() => Time.unscaledTime - deckAt < 10f;
 
+        static Clouds instance;
+        void Start() { instance = this; Keystone.Weather.Measured = MeasuredAt; Keystone.Weather.Round = CloudsRound.At; }
+        internal static bool RoundOn = true;
+        // (A fault in a part the sky can do without ends that part, not the clouds, and is said once. Thrown on, it ended the frame's whole drawing, in
+        // every frame from then on.)
+        static bool wakeFailed, roundFailed;
+        static void Without(string what, Exception ex) => Debug.Log("[Natural Weather] " + what + " left out from here on: " + ex);
+#if DEV
+        /// <summary>(Development build: the clouds' light all round measured or not; what is measured.)</summary>
+        public static string Around(string how)
+        {
+            if (how == "on" || how == "off") { RoundOn = how == "on"; Keystone.Weather.Round = RoundOn ? CloudsRound.At : (Func<CelestialBody, Vector3d, Color[], float>)null; }
+            return (RoundOn ? "" : "(off) ") + CloudsRound.Says();
+        }
+#endif
+
+        /// <summary>
+        /// How many times the weather's own number for the light under a closed sky (Provider.ShadeAt's Sky) there is under the deck as
+        /// it is drawn. What is drawn is what lights the ground: the weather's number is for three even layers, and a storm's anvil
+        /// spread over an overcast takes three quarters of what they leave: the deck was drawn so, and the rocket, the land and the surf
+        /// stood under it three times as bright as the sky that lit them (2026-12-24). By the light of the low sky as it is read back
+        /// from the picture (Measured): white level ground gets about an eighth more than that, and what the number would put there, as
+        /// Natural Light works it out, is held to within a fifth of it. Eased over two seconds; never more than half as much again,
+        /// since a flash of lightning can fall into the reading; and by day only.
+        /// </summary>
+        internal static float ByTheDeck(float sky, float sun, float sunUp)
+        {
+            // (asked about another light than the sun's, the brighter world's by night: as it stands)
+            if (instance == null || Mathf.Abs(sunUp - instance.sunUpNow) > 0.02f) return byDeck;
+            float wants = 1f, level = Mathf.Max(sunUp, 0f);
+            if (level > 0f && deckCover > 0.75f && LightFresh() && sky > 1e-4f)
+            {
+                // (a clear day's light on level ground, the sky's and the sun's added to it as the game adds them, in shown values)
+                float open = 0.0678f * (0.28f + 0.72f * Mathf.Clamp01(level / 0.8f)), clear = Mathf.Pow(Mathf.Pow(open, 1f / 2.2f) + level * Mathf.Exp(-0.05f / (level + 0.05f)), 2.2f);
+                float said = open * Mathf.Min(1f, sky) + (clear - open) * (1f - sun) * Mathf.Clamp01(sky / (1f + 3f * level));
+                float drawn = 1.12f * (0.2126f * deckSaid.r + 0.7152f * deckSaid.g + 0.0722f * deckSaid.b);
+                wants = Mathf.Clamp(Mathf.Clamp(said, 0.8f * drawn, 1.2f * drawn) / Mathf.Max(said, 1e-6f), 0.1f, 1.5f);
+                wants = Mathf.Lerp(1f, wants, Mathf.InverseLerp(0.75f, 0.95f, deckCover) * Mathf.Clamp01(level / 0.06f));
+            }
+            float since = Time.unscaledTime - byDeckAt;
+            byDeckAt = Time.unscaledTime;
+            byDeck = since > 10f ? wants : Mathf.Lerp(byDeck, wants, 1f - Mathf.Exp(-Mathf.Max(since, 0f) / 2f));
+            return byDeck;
+        }
+        static float byDeck = 1f, byDeckAt = -1e9f;
+        float sunUpNow;
+
         // (what was last read, said through Keystone's Weather.CloudLight, which came after Keystone 0.10.0: kept in a method of its
         // own and guarded, so that with an older Keystone there is nowhere to say it, the first try finds so, and nothing else stops)
         static Color deckLight, deckSaid;
@@ -1604,11 +2246,12 @@ namespace NaturalWeather
         /// </summary>
         static void Axes(CelestialBody body, out Vector3d fx, out Vector3d fy, out Vector3d fz)
         {
+            if (sight == Sight.Menu) { fx = sightX; fy = sightY; fz = sightZ; return; }
             fx = body.GetSurfaceNVector(0.0, 0.0).normalized; fy = body.GetSurfaceNVector(0.0, 90.0).normalized; fz = body.GetSurfaceNVector(90.0, 0.0).normalized;
         }
 
         /// <summary>A place on the planet, from its centre, in the scene's axes.</summary>
-        static Vector3d SceneAt(CelestialBody body, double lat, double lon, double height) => body.GetWorldSurfacePosition(lat, lon, height) - body.position;
+        static Vector3d SceneAt(CelestialBody body, double lat, double lon, double height) => sight == Sight.Menu ? OnModel(lat, lon) * (body.Radius + height) : body.GetWorldSurfacePosition(lat, lon, height) - body.position;
 
         static Vector3d SceneOf(CelestialBody body, Vector3d f)
         {
@@ -1631,7 +2274,10 @@ namespace NaturalWeather
 
         void LateUpdate()
         {
-            bool waits = HighLogic.LoadedSceneIsFlight && Weather.FlightReady && !MapView.MapIsEnabled;
+            bool waits = SightNow(out Sight now, out sightBy);
+            // (for another picture than the last one: let go of that one's camera before it draws again, or what was walked for the map would be
+            // laid on the flight's sky for a frame)
+            if (far.On && now != sight) { Detach(far); Detach(near); }
 #if DEV
             if (due || !waits) traceWho = "LateUpdate";
 #endif
@@ -1659,6 +2305,20 @@ namespace NaturalWeather
         static readonly Dictionary<string, double> partsSum = new Dictionary<string, double>(), partsWorst = new Dictionary<string, double>();
         static readonly List<string> partsOrder = new List<string>();
         static int partsFrames; static double partsLast;
+        /// <summary>(development builds) How many times over the walk, the taking together and the shadow are drawn each frame: a card's
+        /// time for one of them is what a frame takes longer for a good many more. "walk=9 keep=1 shade=1"</summary>
+        static int AgainWalk = 1, AgainTold = 1, AgainKeep = 1, AgainLay = 1, AgainShade = 1, AgainTables = 1, AgainScout = 1, AgainAir = 1;
+        public static string Again(string say)
+        {
+            foreach (string w in (say ?? "").Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] q = w.Split('=');
+                if (q.Length != 2 || !int.TryParse(q[1], out int n)) continue;
+                n = Mathf.Clamp(n, 1, 400);
+                if (q[0] == "walk") AgainWalk = n; else if (q[0] == "told") AgainTold = n; else if (q[0] == "keep") AgainKeep = n; else if (q[0] == "lay") AgainLay = n; else if (q[0] == "shade") AgainShade = n; else if (q[0] == "tables") AgainTables = n; else if (q[0] == "scout") AgainScout = n; else if (q[0] == "air") AgainAir = n;
+            }
+            return "walk " + AgainWalk + ", told " + AgainTold + ", keep " + AgainKeep + ", lay " + AgainLay + ", shade " + AgainShade + ", tables " + AgainTables + ", scout " + AgainScout + ", air " + AgainAir;
+        }
         public static string Parts()
         {
             var b = new System.Text.StringBuilder("Frame over " + partsFrames + " frames, ms (mean, worst):");
@@ -1666,6 +2326,8 @@ namespace NaturalWeather
             partsFrames = 0; partsSum.Clear(); partsWorst.Clear(); partsOrder.Clear();
             return b.ToString();
         }
+#else
+        const int AgainWalk = 1, AgainTold = 1, AgainKeep = 1, AgainLay = 1, AgainShade = 1, AgainTables = 1, AgainScout = 1, AgainAir = 1;
 #endif
 
         void Frame()
@@ -1679,42 +2341,47 @@ namespace NaturalWeather
             // over the land in the far ground's high views, 2026-10-20 14:00, the dark blotches of the owner's crops.)
             if (heldOff)
             {
-                CelestialBody held = HighLogic.LoadedSceneIsFlight && Weather.FlightReady ? FlightGlobals.currentMainBody : null;
+                CelestialBody held = Weather.Outdoors ? FlightGlobals.currentMainBody : null;
                 if (held != null && CloudsPage.HideEve != null && CloudsPage.HideEve) CloudsEve.Hide(held);
                 Off("Clouds held off (development build).", false);
                 return;
             }
 #endif
-            if (!CloudsPage.Wanted || !HighLogic.LoadedSceneIsFlight || !Weather.FlightReady || MapView.MapIsEnabled) { Off(""); return; }
-            CelestialBody body = FlightGlobals.currentMainBody;
+            if (!CloudsPage.Wanted || !Sees(out CelestialBody body)) { Off(""); return; }
+            bool scene = sight == Sight.Scene;       // (the scene round a craft or the space center; else the map's small worlds or the menu's model: CloudsFar.cs)
             if (!CloudSource.Worth(body)) { Off(CloudSource.WhyNot(body)); return; }
             if (!tried) LoadShaders();
             if (!fieldTried) LoadField();
             if (blueTable == null) LoadBlue();
             if (walkShader == null) { Off("No clouds: " + why + "."); return; }
             MakeNoise();
+            // (the skies grown beforehand, made ready at the main menu; a copy of the mod put in while the game runs makes them here)
+            SkiesBegin(); Skies.Step();
+            bool skies = Skies.Drawing;
+            if (!scene && !skies) { Off(""); return; }
             if (Two) { MakeBillow(); if (!patternTried) LoadPattern(); }
-            CloudAir air = CloudAir.Of(body);
-            Camera farCam = Find("Camera 01"), nearCam = Find("Camera 00");
+            Keystone.WorldAir air = Keystone.WorldAir.Of(body);
+            Camera farCam = scene ? Find("Camera 01") : null, nearCam = scene ? Find("Camera 00") : sightBy;
             if (nearCam == null) { Off("", false); return; }
             // (EVE's clouds hidden as soon as these are the world's, before the map is ready and whether or not a cloud is in sight:
             // hidden only once a cloud was drawn, EVE's stock layer showed in clear weather from a load until the first cloud came)
-            if (CloudsPage.HideEve != null && CloudsPage.HideEve) CloudsEve.Hide(body); else CloudsEve.Show();
+            if (sight != Sight.Menu) { if (CloudsPage.HideEve != null && CloudsPage.HideEve) CloudsEve.Hide(body); else CloudsEve.Show(); }
             Mark("EVE");
 #if DEV
             lateCam = farCam != null ? farCam : nearCam; lateAt = lateCam.transform.position; lateLooks = lateCam.transform.rotation; lateFrame = Time.frameCount;
 #endif
             bool split = farCam != null;            // (OpenGL: two cameras; Direct3D: Camera 00 alone, as far as the scene goes)
             if (!split) farCam = nearCam;
-            Split = split;
+            if (scene) Split = split;
 
             Mark("start");
             // ---- where everything is
             double R = body.Radius;
-            Vector3d camRel = (Vector3d)farCam.transform.position - body.position;
+            Vector3d camRel = EyeOf(farCam);
             double alt = camRel.magnitude - R;
-            body.GetLatLonAlt((Vector3d)farCam.transform.position, out double camLat, out double camLon, out double _);
-            double ut = Planetarium.GetUniversalTime();
+            Below(body, camRel, out double camLat, out double camLon);
+            double ut = Clock;
+            if (!scene) KeepFar(body, ut);
             double reach = Math.Max(6.0, Math.Acos(Math.Min(1.0, R / (R + Math.Max(0.0, alt)))) * 180.0 / Math.PI + 5.0);
             if (!map.Update(body, ut, camLat, camLon, reach, false) || !air.Ready) { Off("Clouds: getting ready.", false); return; }
             Mark("map");
@@ -1784,6 +2451,8 @@ namespace NaturalWeather
                     // (150 m, a tenth of the step foretold, and a fiftieth of the height over the clouds' tops: from high over them a
                     // miss of the same metres moves their picture less)
                     double allowed = 150.0 + 0.1 * expected.magnitude + 0.02 * Math.Max(0.0, alt - shellTopNow);
+                    // (the map is turned round by hand: a quarter of the way to the world's middle is still a turn)
+                    if (!scene) allowed = Math.Max(allowed, 0.25 * camRel.magnitude);
                     jump = (stepNow - expected).magnitude > allowed;
                 }
                 if (dut > 1e-6 && (!jump || jumpedLast)) { jumpStep = stepNow; jumpDut = dut; }
@@ -1808,6 +2477,10 @@ namespace NaturalWeather
             // (and how far the wind carried the clouds since the last frame: where each pixel's cloud was in last frame's picture is
             // that much further upwind (Setup))
             windNow = windFixed; windUt = ut;
+            Vector2d overThem = Skies.MidWind(heapsWind);
+            Vector3d midScene = east * overThem.x + north * overThem.y;
+            windMidNow = new Vector3d(Vector3d.Dot(midScene, fx), Vector3d.Dot(midScene, fy), Vector3d.Dot(midScene, fz));
+            columnsLow = heapsWind; columnsMid = overThem;
             if (double.IsNaN(driftAt) || driftBody != body.bodyName || Math.Abs(ut - driftAt) > 3600.0)
             {
                 drift = windFixed * (ut % 100000.0);
@@ -1826,7 +2499,7 @@ namespace NaturalWeather
             Vector3d noiseAt = camFixed - drift;
             // (the craft's wake in cloud: where it has been, kept in the cloud's own frame)
             Mark("drift");
-            CloudsWake.Follow(body, ut, drift, fx, fy, fz, map.LowestBase, map.HighestTop, NoiseWrap);
+            if (!skies) CloudsWake.Follow(body, ut, drift, fx, fy, fz, map.LowestBase, map.HighestTop, NoiseWrap);
             Mark("wake");
             var noise = new Vector4((float)(noiseAt.x / NoiseLength), (float)(noiseAt.y / NoiseLength), (float)(noiseAt.z / NoiseLength), (float)NoiseLength);
             Vector3 windDir = windFixed.magnitude > 0.01 ? (Vector3)(windFixed.normalized) : Vector3.zero;
@@ -1868,14 +2541,17 @@ namespace NaturalWeather
             Mark("where");
             // ---- the sun and the light round about
             CelestialBody sunBody = Planetarium.fetch != null ? Planetarium.fetch.Sun : null;
-            Vector3 toSun = sunBody != null ? (Vector3)(sunBody.position - (Vector3d)farCam.transform.position).normalized : Vector3.up;
+            Vector3 toSun = sight == Sight.Menu ? sightSun : sunBody != null ? (Vector3)(sunBody.position - body.position - camRel).normalized : Vector3.up;
             sunNow = toSun;
-            float sunUp = Vector3.Dot((Vector3)up, toSun);
+            // (from far off half the world is in sight, and what lies straight below may be in the night: the sun the light inside the clouds is worked out for)
+            Vector3 footSun = scene ? toSun : FarSun(body, toSun, up, east, north, alt);
+            float sunUp = Vector3.Dot((Vector3)up, footSun);
+            sunUpNow = sunUp;
             // (the brightest other world in the sky, by how much of it is lit and how large it stands: the Mun over Kerbin.
             // By night a veil of ice is lit by it and has its ring round it (the shader's high cloud); 1 for a full Mun.)
             Vector3 toMoon = Vector3.up;
             float moonLit = 0f;
-            if (sunBody != null && sunUp < 0.08f)
+            if (scene && sunBody != null && sunUp < 0.08f)
                 foreach (CelestialBody other in FlightGlobals.Bodies)
                 {
                     if (other == null || other == body || other == sunBody || other.isStar) continue;
@@ -1897,15 +2573,47 @@ namespace NaturalWeather
             }
 #endif
             float brightness = CloudsPage.Brightness != null ? (float)CloudsPage.Brightness : 1f;
+            // ---- what the new skies are lit by. By day the sun; by night the brightest other world there is, as the sea is (Natural Ocean): by Natural Light's
+            // account of it, which has it turned up for an eye in the dark, or without that mod by how much of it is lit. They have one lamp at a time, so that
+            // it changes only when the sun has set for the highest of them as far off as some sixty kilometres; and it comes up on them only when the light inside
+            // them has been worked out for it, in the dark and at leisure.
+            Vector3 lamp = toSun;
+            Color lampLight = Color.white;
+            if (skies)
+            {
+                Vector4 world = Shader.GetGlobalVector(idWorld), itsLight = Shader.GetGlobalVector(idWorldLight);
+                Vector3 toWorld = world.w > 0.5f ? new Vector3(world.x, world.y, world.z) : toMoon;
+                Color worldLight = world.w > 0.5f ? new Color(itsLight.x, itsLight.y, itsLight.z) * 1.06f : new Color(0.60f, 0.84f, 1.14f) * (NightLit ? 0f : 0.03f * Mathf.Min(moonHigh, 1.5f));
+#if DEV
+                lampSaid = "the brightest other world " + (Mathf.Asin(Mathf.Clamp(Vector3.Dot(toWorld, (Vector3)up), -1f, 1f)) * Mathf.Rad2Deg).ToString("F0") + " degrees up, its light " + worldLight.maxColorComponent.ToString("F4") + "; the sun " + (Mathf.Asin(Mathf.Clamp(sunUp, -1f, 1f)) * Mathf.Rad2Deg).ToString("F0") + " up; ";
+#endif
+                bool dark = sunUp < 0.01f * (lampWorld ? 1f : 0f) - 0.10f - Mathf.Sqrt(2f * Mathf.Max(shellTopNow, (float)alt) / (float)R);
+                bool wanted = dark && worldLight.maxColorComponent > 5e-4f && Vector3.Dot(toWorld, (Vector3)up) > -0.2f;
+                // (Where the sun reaches any cloud in sight, or nearly, it is on, whatever the light inside them was last worked out for: that is
+                // caught up with at once. Until 2026-12-28 they waited for it there too, and at leisure: after a load from the night into the day
+                // they stood without a sun, dark brown, for a quarter of a minute, and under time warp in orbit on every day side.)
+                bool day = !wanted && sunUp > -0.07f - Mathf.Sqrt(2f * Mathf.Max(shellTopNow, (float)alt) / (float)R);
+                float passes = jumped || day || TimeWarp.CurrentRate > 8f ? 1e3f : Time.unscaledDeltaTime;
+                if (wanted != lampWorld) { lampOn = Mathf.MoveTowards(lampOn, 0f, passes / 2f); if (lampOn <= 0f) lampWorld = wanted; }
+                if (lampWorld) { lamp = toWorld; lampLight = worldLight; }
+                Skies.SunUp = lampWorld ? -2f : sunUp; Skies.EyeUp = (float)alt;
+                Skies.Where(body.bodyName, camFixed, fx, fy, fz, up, east, north, ut, hereNow.Drift, jumped, scene ? lamp : footSun, TimeWarp.CurrentRate, lampOn <= 0f && !jumped && !day);
+                if (scene && !wakeFailed)
+                    try { SkiesWake.Follow(body, ut, camFixed, fx, fy, fz, map.LowestBase, Mathf.Max(map.HighestTop, shellTopNow), 2f * Mathf.Tan(farCam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(farCam.pixelHeight, 1), CloudsPage.Stirred == null || CloudsPage.Stirred); }
+                    catch (Exception ex) { wakeFailed = true; SkiesWake.Forget(); Without("a craft's wake in the clouds", ex); }
+                if (wanted == lampWorld && (day || Skies.LitForNow)) lampOn = Mathf.MoveTowards(lampOn, 1f, passes / 3f);
+                lampLight *= lampOn;
+            }
+            float lampUp = Vector3.Dot((Vector3)up, lamp), ownBright = brightness;
             // (and as far as Natural Light's eye is open for cloud in the light itself, in stops, where no film is at work there
             // (its FilmLook.LightEye, since 2026-11-11; nought with TUFX, without Natural Light or with an older one): it makes the
             // sky's light and the ground's so much stronger, and the clouds, which have their own, go with them. Without this the
             // ground under a rain's cloud was lifted and the cloud over it left as dark as it was.)
-            brightness *= Mathf.Pow(2f, Mathf.Clamp(Shader.GetGlobalFloat(idDayEye), 0f, 4f));
+            if (scene) brightness *= Mathf.Pow(2f, Mathf.Clamp(Shader.GetGlobalFloat(idDayEye), 0f, 4f));
             // (the light at the clouds' height, a kilometre or two up, from the table: the sky lights them as the sun lights the air)
             Color sunAtClouds = air.Through(1500f, Mathf.Max(sunUp, -0.2f));
             // (under a deck of cloud the light from above is the cloud's grey, not the sky's blue)
-            float overhead = Mathf.Max(CloudSource.Kind(hereNow.Low) >= 0f && hereNow.Low.Kind != CloudKind.Fog ? hereNow.Low.Cover : 0f, CloudSource.Kind(hereNow.Middle) >= 0f ? hereNow.Middle.Cover : 0f);
+            float overhead = !scene ? 0f : Mathf.Max(CloudSource.Kind(hereNow.Low) >= 0f && hereNow.Low.Kind != CloudKind.Fog ? hereNow.Low.Cover : 0f, CloudSource.Kind(hereNow.Middle) >= 0f ? hereNow.Middle.Cover : 0f);
             float skyLum = 0.2126f * air.Sky.r + 0.7152f * air.Sky.g + 0.0722f * air.Sky.b;
             Color skyGrey = Color.Lerp(air.Sky, new Color(skyLum, skyLum, skyLum), overhead * overhead) * (0.32f * brightness);
             // (The clouds' own sky light: not greyed in the second form, whose clouds' own depth darkens what the sky lights inside them;
@@ -1914,7 +2622,12 @@ namespace NaturalWeather
             // (And the second form's of the air's own colour (SkyOwn), not of the first's, which is a quarter of the way to white: the
             // shader greys it three tenths as Blackrack's does his sky's light (his skylightTintMultiplier 0.7), and greyed twice the
             // shaded sides of heaps were half as blue as his (B less R 19 against his 39 at sunset, 23 against 90 in the field).)
-            Color skyLight = Two ? air.SkyOwn * (0.32f * brightness) : skyGrey;
+            // (In the first form greyed by a deck overhead only so far (SkyGrey1, 0.3 since 2026-11-23): all the way, a deck's
+            // underside was a khaki grey where real ones are a cool grey.)
+            Color skyLight = Two ? air.SkyOwn * (0.32f * brightness)
+                : Color.Lerp(air.Sky, new Color(skyLum, skyLum, skyLum), overhead * overhead * SkyGrey1) * (0.32f * brightness);
+            if (!Two && SkyGreen1 > 0f)
+                skyLight.g = Mathf.Max(skyLight.g, Mathf.LerpUnclamped(skyLight.g, 0.5f * (skyLight.r + skyLight.b), SkyGreen1));
             // (the shade's colour, for the shadow's pass (cloudshade.glsl): what a shadow leaves is the sky's light, which is bluer than
             // the sun's; the sun's light over the sky's in each colour, against green's: about 1.36, 1, 0.57 for Kerbin's clear sky
             // with the sun high, more so with it low, nearly even under a grey sky)
@@ -1928,13 +2641,20 @@ namespace NaturalWeather
             // (and by the weather the ground lies under: a sunlit ground's light, as until 2026-10-25, lit the inside and the base of a
             // thunderstorm from below as a fair day's ground does, the ground's warm colour the most of their light there, where the
             // ground under the storm has a twentieth of a clear day's light: the inside of a storm was a bright beige)
-            float groundShare = GroundShare(hereNow, sunUp);
+            float groundShare = scene ? GroundShare(hereNow, sunUp) : 0.75f;
 #if DEV
             if (groundAsBefore) groundShare = 1f;
             GroundShareSaid = groundShare;
 #endif
-            Color groundLight = new Color(0.30f, 0.30f, 0.26f) * (0.4f * groundLit * groundShare * brightness) * sunAtClouds;
-            float night = 0.0035f * brightness;
+            Color groundLight = new Color(0.30f, 0.30f, 0.26f) * (0.4f * groundLit * groundShare * brightness * (Two ? 1f : Ground1)) * sunAtClouds;
+            // (the map's and the menu's cameras are open for the day: there the night side is dark, its clouds like its land)
+            float night = (scene ? 0.0035f : 0.0002f) * brightness;
+            // (the moonlit sky and the ground under it are the day's, in so much less light, and the eye is opened for them already)
+            if (skies && lampWorld)
+            {
+                skyLight *= lampLight * (ownBright / brightness);
+                groundLight = new Color(0.30f, 0.30f, 0.26f) * (0.4f * Mathf.Max(lampUp, 0f) * groundShare * ownBright * Ground1) * air.Through(1500f, Mathf.Max(lampUp, -0.2f)) * lampLight;
+            }
             // (how much light falls on the clouds' tops, the sun's on them as they face it and the sky's, for the meter's light
             // while it cannot be read: see Measured)
             litNow = (0.2126f * sunAtClouds.r + 0.7152f * sunAtClouds.g + 0.0722f * sunAtClouds.b) * brightness * Mathf.Max(sunUp, 0f)
@@ -1964,7 +2684,7 @@ namespace NaturalWeather
             // off, the anvils took the old place's wind and swung round for 5 to 15 s (the second review of 2026-10-27). Eased by
             // the real time or the game's, whichever is longer: on rails the model's wind moves by the game's.)
             float unstable = 0.5f;
-            if (Two && cells.Count > 0)
+            if ((Two || skies) && cells.Count > 0)
             {
                 Column aloftAt = Model.ColumnAt(World.Of(body), camLat, camLon, ut);
                 var aloftNow = new Vector2(aloftAt.AE, aloftAt.AN);
@@ -1988,7 +2708,7 @@ namespace NaturalWeather
             for (int i = 0; i < cellsCount; i++)
             {
                 WeatherCell c = Between(cells[i], ut);
-                if (Two)
+                if (Two || skies)
                 {
                     Vector2 most = new Vector2(c.Radius, c.Top);
                     if (heldSize.TryGetValue(c.Id, out Vector2 held)) most = Vector2.Max(most, held);
@@ -2010,7 +2730,7 @@ namespace NaturalWeather
             // ---- a cyclone within sight, as the shader takes it (its wall, canopy and bands are drawn as shapes of their
             // own: clouds.glsl, "a cyclone"): the nearest, where the weather is Natural Weather's own
             var eyeA = Vector4.zero; var eyeB = Vector4.zero; var eyeC = new Vector4(1f, 0f, 0f, 0f); var eyeD = Vector4.zero;
-            Cyclone eyeOf = null;
+            Cyclone eyeOf = null; double eyeFar = 0.0;
             if (CloudSource.Keystones && Keystone.Weather.Provider is Provider)
             {
                 World world = World.Of(body);
@@ -2023,6 +2743,7 @@ namespace NaturalWeather
                 if (eyeOf != null && nearest > reach * R * Math.PI / 180.0 + 14.0 * eyeOf.Rmw) eyeOf = null;
                 if (eyeOf != null)
                 {
+                    eyeFar = nearest;
                     double ground = 0.0;
                     try { ground = Math.Max(0.0, body.TerrainAltitude(eyeOf.Lat, eyeOf.Lon, true)); } catch (Exception) { }
                     Vector3d mid = SceneAt(body, eyeOf.Lat, eyeOf.Lon, 0.0);
@@ -2033,13 +2754,18 @@ namespace NaturalWeather
                     eyeA = new Vector4((float)mid.x, (float)mid.y, (float)mid.z, eyeOf.Rmw);
                     eyeB = new Vector4(eyeOf.Now, eyeOf.Spin, (float)((eyeOf.Id * 0.7) % (2.0 * Math.PI)), topAt);
                     eyeC = new Vector4((float)eastThere.x, (float)eastThere.y, (float)eastThere.z, baseAt);
-                    // (the wall's cloud goes round the eye at half the speed of its wind)
-                    eyeD = new Vector4((float)((ut * 0.5 * eyeOf.Speed / Math.Max(eyeOf.Rmw, 1000f)) % (2.0 * Math.PI)), 0f, 0f, 0f);
+                    // (the wall's cloud goes round the eye at half the speed of a grown one's wind; not of its own wind now: how far it has gone round would jump with every
+                    // change of that, by the more the older the game is)
+                    Vector3d northThere = (fz - mid.normalized * Vector3d.Dot(fz, mid.normalized)).normalized;
+                    eyeD = new Vector4((float)((ut * 25.0 / Math.Max(eyeOf.Rmw, 1000f)) % (2.0 * Math.PI)), (float)northThere.x, (float)northThere.y, (float)northThere.z);
                     shellTop = Mathf.Max(shellTop, topAt * 1.12f + 150f);
                     // (its rain reaches the sea under its core: from near, the clouds are walked from the sea up)
                     shellBottom = nearest < 6.0 * eyeOf.Rmw ? 0f : Mathf.Min(shellBottom, baseAt - 60f);
                 }
             }
+            // (the skies grown beforehand make it out of their towers and their sheet: the light in those as they stand in it, the more the nearer it is)
+            eyeNow = eyeA; eyeTurnedNow = eyeD.x * eyeB.y;
+            Skies.EyeNear(eyeA.w > 0f ? eyeB.w - eyeC.w : 0f, eyeA.w > 0f ? Mathf.Clamp01(1.4f - (float)(eyeFar / (14.0 * eyeA.w))) : 0f);
             Mark("cyclone");
             // ---- a squall line within sight, as the shader takes it (its shelf cloud is drawn along its wind's front:
             // clouds.glsl, shelfAt): the nearest whose row is near enough to see, where the weather is Natural Weather's own
@@ -2064,8 +2790,30 @@ namespace NaturalWeather
                     shelfA = new Vector4((float)mid.x, (float)mid.y, (float)mid.z, line.Length * 0.5f);
                     shelfB = new Vector4((float)moves.x, (float)moves.y, (float)moves.z, line.Now);
                     shelfC = new Vector4(line.Base, 6000f, 0f, 0f);
-                    shellBottom = Mathf.Min(shellBottom, Mathf.Max(0f, line.Base - 460f));
+                    // (in the skies grown beforehand it is a strip of the middle layer, brought down to the row's front: skies.glsl, shelf)
+                    shellBottom = Mathf.Min(shellBottom, Mathf.Max(0f, line.Base - (skies ? 620f : 460f)));
                     shellTop = Mathf.Max(shellTop, line.Base + 4200f);
+                }
+            }
+
+            Skies.ShelfNear(shelfA.w > 0f);
+
+            // ---- the storms as clouds of their own (Skies.cs), but for those inside a cyclone: its own wall and bands stand there
+            float hangs = shellBottom, rainOff = float.MaxValue;         // (as low as any cloud hangs; and how near a storm's rain is)
+            if (skies)
+            {
+                Skies.StormsBegin(aloftEased, sunUp, shellBottom, shellTop);
+#if DEV
+                if (!NoStorms)
+#endif
+                for (int i = 0; i < cellsCount; i++)
+                {
+                    WeatherCell c = cellsNow[i];
+                    if (eyeOf != null && Model.Distance(World.Of(body), c.Latitude, c.Longitude, eyeOf.Lat, eyeOf.Lon) < 13.5 * eyeOf.Rmw) continue;
+                    Skies.Stand(SceneAt(body, c.Latitude, c.Longitude, 0.0), camRel, fz, c, out float stormTop, out float off);
+                    shellTop = Mathf.Max(shellTop, stormTop + 100f);
+                    // (its rain hangs down to the ground, and is walked through like the rest of it)
+                    if (off < 1e8f) { shellBottom = 0f; rainOff = Mathf.Min(rainOff, off); }
                 }
             }
 
@@ -2089,8 +2837,9 @@ namespace NaturalWeather
             // How far from the camera the nearest cloud can be: under everything that can hold cloud, as far as that is above
             // the camera; and no further than a storm's rain, which hangs from its base to the ground. The clouds are laid on
             // the picture no nearer than that (see Setup).
-            float clear = alt < shellBottom ? (float)(shellBottom - alt) : 0f;
-            for (int i = 0; i < cellsCount; i++)
+            float clear = alt < hangs ? (float)(hangs - alt) : 0f;
+            if (skies) clear = Mathf.Min(clear, Mathf.Max(0f, rainOff - 50f));
+            else for (int i = 0; i < cellsCount; i++)
             {
                 WeatherCell c = cellsNow[i];
                 // (its rain as the shader draws it: an upright cylinder round the storm's middle, three quarters of its reach
@@ -2145,6 +2894,15 @@ namespace NaturalWeather
             }
             Vector4 FlashVector(int i) => i < flashes ? new Vector4((float)(flashAt[i].x - camRel.x), (float)(flashAt[i].y - camRel.y), (float)(flashAt[i].z - camRel.z), flashBright[i] * 0.6f * (flashDown[i] > 0f ? StrokeBright : 1f)) : Vector4.zero;
             bool stroke = flashes > 0 && (flashDown[0] > 0f || (flashes > 1 && flashDown[1] > 0f));
+            // (last frame's flashes, from this frame's camera: what is kept from frame to frame is lit anew where their light has
+            // changed since (cloudskeep.glsl); then this frame's are kept for the next. The places are from the planet's centre, so
+            // a shift of the scene's origin between the frames leaves them as they were.)
+            bool wasHere = flashWasBody == body;
+            Vector4 WasVector(int i) => wasHere && i < flashesWas ? new Vector4((float)(flashWasAt[i].x - camRel.x), (float)(flashWasAt[i].y - camRel.y), (float)(flashWasAt[i].z - camRel.z), flashWasBright[i] * 0.6f * (flashWasDown[i] > 0f ? StrokeBright : 1f)) : Vector4.zero;
+            Vector4 flashWasA = WasVector(0), flashWasB = WasVector(1);
+            Vector4 flashWas = new Vector4(wasHere && flashesWas > 0 ? flashWasDown[0] : 0f, wasHere && flashesWas > 1 ? flashWasDown[1] : 0f, strokeWas ? StrokeSpread : 900f, 0f);
+            for (int i = 0; i < 2; i++) { flashWasAt[i] = flashAt[i]; flashWasBright[i] = flashBright[i]; flashWasDown[i] = flashDown[i]; }
+            flashesWas = flashes; strokeWas = stroke; flashWasBody = body;
 
             Mark("lightning");
             // ---- the storms, as the shader takes them
@@ -2195,36 +2953,52 @@ namespace NaturalWeather
             Mark("storms");
             // ---- a tornado or a waterspout near the camera, as the shader takes it (its funnel is drawn with the clouds): the
             // nearest, where the weather is Natural Weather's own
-            var twistA = Vector4.zero; var twistB = Vector4.zero;
+            var twistA = Vector4.zero; var twistB = Vector4.zero; bool twists = false;
             if (CloudSource.Keystones && Keystone.Weather.Provider is Provider)
             {
                 World world = World.Of(body);
                 Column column = Model.ColumnAt(world, camLat, camLon, ut);
                 if (Violent.Nearest(world, column.Twisters, camLat, camLon, out Twister twister, out double twistFar) && twistFar < 45000.0 && twister.Reach > 0.03f)
                 {
+                    // (carried on smoothly between the weather's steps, two seconds apart, and what is left between a step and the next eased away)
+                    twister = Violent.On(world, twister, ut - column.Ut);
+                    if (twister.Id != twistId || !(Model.Distance(world, twister.Lat, twister.Lon, twistLat, twistLon) < 300.0)) { twistId = twister.Id; twistLat = twister.Lat; twistLon = twister.Lon; twistBy = 0.0; }
+                    else
+                    {
+                        double on = Math.Max(0.0, Math.Min(5.0, ut - twistUt)), degrees = 180.0 / Math.PI / world.Radius, wide = Math.Max(0.2, Math.Cos(twister.Lat * Math.PI / 180.0)), ease = Math.Exp(-on / 1.5);
+                        twistLat += twister.MoveN * on * degrees; twistLon += twister.MoveE * on * degrees / wide;
+                        twistLat = twister.Lat + (twistLat - twister.Lat) * ease; twistLon = twister.Lon + (twistLon - twister.Lon) * ease; twistBy = twister.Spin * twister.Whirl * on;
+                    }
+                    twister.Lat = twistLat; twister.Lon = twistLon; twistUt = ut;
                     double ground = 0.0;
                     try { ground = Math.Max(0.0, body.TerrainAltitude(twister.Lat, twister.Lon, true)); } catch (Exception) { }
                     Vector3d foot = SceneAt(body, twister.Lat, twister.Lon, ground);
                     twistA = new Vector4((float)foot.x, (float)foot.y, (float)foot.z, twister.Core);
-                    // (how far it has turned: the wind at its core's edge goes round once in 2 pi core / speed seconds)
-                    double turned = twister.Spin * ut * twister.Speed / Math.Max(twister.Core, 5f) * 0.35;
+                    // (how far it has turned, at a pace of its own all its life: by its wind now, which comes and goes, it spun like a top while that grew)
+                    double turned = twister.Spin * ut * twister.Whirl;
                     twistB = new Vector4(Mathf.Max(100f, twister.Base - (float)ground), twister.Reach, twister.Water ? 1f : 0f, (float)(turned % 6283.185307));
                     // (the clouds are laid on the picture no nearer than the nearest cloud can be: the funnel is cloud too)
                     double off = (camRel - foot.normalized * Vector3d.Dot(camRel, foot.normalized)).magnitude - (5.0 * twister.Core + 0.2 * twistB.x);
                     if (alt < twister.Base + 200.0) clear = Mathf.Min(clear, Mathf.Max(0f, (float)off - 30f));
+                    twists = true;
                 }
             }
+            if (!twists) twistId = 0;
+            twistNow = twistA; twistTall = twistB.x; twistRound = twistB.w;
             SheetClear = clear;
 
             Mark("tornado");
             // ---- the shadow's square
-            bool shadows = CloudsPage.Shadows == null || CloudsPage.Shadows;
+            bool shadows = scene && (CloudsPage.Shadows == null || CloudsPage.Shadows);
 #if DEV
             if (Trial == 20f) shadows = false;      // (for finding a fault: the clouds' shadows left off)
 #endif
             double side = Math.Max(50000.0, Math.Min(600000.0, alt * 3.0 + 50000.0));
             Vector3d groundFixed = camFixed.normalized * R;
             bool shadowAll = shadowMap == null || TimeWarp.CurrentRate > 8f;     // (the whole of the shadow's map this frame, not a quarter of it)
+            // (and where the clouds stand elsewhere from this frame on: the clock was set on by hand, or a map of another time laid on whole. What was read of the shadow before is forgotten)
+            if (map.AtOnce != columnsMap || !(Math.Abs(ut - columnsUt) < 5.0 + 3.0 * TimeWarp.CurrentRate * Time.unscaledDeltaTime)) { shadowAll = true; columnsFrom = Time.frameCount; }
+            columnsMap = map.AtOnce; columnsUt = ut;
             if (shadowBody != body.bodyName || (groundFixed - shadowMid).magnitude > side / 8.0 || Math.Abs(side - shadowSide) > shadowSide * 0.25)
             {
                 shadowAll = true;
@@ -2238,10 +3012,34 @@ namespace NaturalWeather
                 shadowX = (Vector3)a;
                 shadowY = (Vector3)Vector3d.Cross(n, a).normalized;
             }
-            groundHeight = (float)Math.Max(0.0, Math.Min(alt, FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.terrainAltitude : 0.0));
+            groundHeight = !scene ? 0f : (float)Math.Max(0.0, Math.Min(alt, FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.terrainAltitude : Weather.AtCenter ? body.GetAltitude(SpaceCenter.Instance.SpaceCenterTransform.position) : 0.0));
             Vector3d shadowMidScene = fx * shadowMid.x + fy * shadowMid.y + fz * shadowMid.z;
             // (the sun dimmed by the cloud above the craft, eased: a cloud's edge passes over in a few seconds)
             sunDim = shadows ? Mathf.MoveTowards(sunDim, sunAbove, Time.unscaledDeltaTime * 0.8f) : 1f;
+            // (the line to the sun through the craft, or through the camera where it is far from it: see lineMap)
+            {
+                Vessel ship = FlightGlobals.ActiveVessel;
+                Vector3d on = ship != null && !byCamera ? ship.CoMD - body.position : camRel;
+                double onHigh = on.magnitude - R, onSun = Vector3d.Dot(on.normalized, (Vector3d)sunNow);
+                if (shadows && skies && scene && onSun > 0.02)
+                {
+                    if (lineMap == null)
+                    {
+                        lineMap = new RenderTexture(LineHeights, 1, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Natural Weather: the line to the sun through the craft" };
+                        lineMap.Create();
+                    }
+                    if (lineBlock == null) lineBlock = new MaterialPropertyBlock();
+                    lineFor = asked[askedAt++ & 31] ?? (asked[(askedAt - 1) & 31] = new SunColumn());
+                    Vector3d foot = body.position + on - (Vector3d)sunNow * ((onHigh - groundHeight) / Math.Max(onSun, 0.06));
+                    lineFor.Body = body; lineFor.Lat = body.GetLatitude(foot); lineFor.Lon = body.GetLongitude(foot); lineFor.At = Time.time; lineFor.Ut = ut; lineFor.Frame = Time.frameCount;
+                    lineFor.Line = true; lineFor.From = groundHeight; lineFor.To = Mathf.Max(shellTopNow, groundHeight + 1000f);
+                    Vector3d away = on - camRel;
+                    lineBlock.SetVector(idStage, new Vector4(8f, 0f, 0f, 0f));
+                    lineBlock.SetVector(idShadowAt, new Vector4((float)away.x, (float)away.y, (float)away.z, (float)shadowSide));
+                    lineBlock.SetVector(idShadowX, new Vector4(lineFor.From, lineFor.To, 0f, 0f));
+                }
+                else lineFor = null;
+            }
             SunThrough = sunDim;
 
             Mark("shadow's square");
@@ -2261,10 +3059,12 @@ namespace NaturalWeather
                     return t;
                 }
                 heapsMap = Make(RenderTextureFormat.ARGBHalf, "the heaps' map");
-                heapsMapB = Make(RenderTextureFormat.RHalf, "the heaps' map (2)");
+                // (two channels since 2026-11-24: a heap's or a pad's rise of its base, and where the low layer's pads are joined
+                // underneath, how far inside the cloud the cells make together; see clouds.glsl, padsJoined)
+                heapsMapB = Make(RenderTextureFormat.RGHalf, "the heaps' map (2)");
             }
             // (not in the second form, which never reads it: kept, for going back)
-            heapsOn = !Two && heapsWanted && heapsMap != null && heapsMap.IsCreated() && heapsMapB.IsCreated();
+            heapsOn = !Two && !skies && heapsWanted && heapsMap != null && heapsMap.IsCreated() && heapsMapB.IsCreated();
             Vector3d upF = camFixed.normalized;
             double upX = Math.Abs(upF.x), upY = Math.Abs(upF.y), upZ = Math.Abs(upF.z);
             float heapsFace = upX >= upY && upX >= upZ ? 0f : upY >= upZ ? 1f : 2f;
@@ -2275,11 +3075,17 @@ namespace NaturalWeather
             // world below are read from it and not worked out at every asking: from orbit, worked out so, they cost six
             // milliseconds a frame more than the map does.)
             float heapsAcross = HeapsWidth(alt > shellTop + 500.0 ? 4.0 * alt : 0.0);
+            if (skies)
+            {
+                Skies.Around(alt, R, shellTop);
+                Vector3d sunFar = (Vector3d)lamp;
+                Skies.ShadeFrom(body.bodyName, camFixed, fx, fy, fz, new Vector3d(Vector3d.Dot(sunFar, fx), Vector3d.Dot(sunFar, fy), Vector3d.Dot(sunFar, fz)).normalized, alt, shellTop, TimeWarp.CurrentRate > 8f);
+            }
             // ---- everything the shaders share
             void Common(Material m, Camera cam, float width)
             {
                 float tanY = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad), tanX = tanY * cam.aspect;
-                bool depth = (cam.depthTextureMode & DepthTextureMode.Depth) != 0;
+                bool depth = scene && (cam.depthTextureMode & DepthTextureMode.Depth) != 0;      // (the map's distances are not metres: there the world is a ball)
                 m.SetVector(idSheet, new Vector4(1f, 1f, 0.5f, 1f));
                 m.SetVector(idCam, new Vector4((float)camRel.x, (float)camRel.y, (float)camRel.z, (float)R));
                 m.SetVector(idHigh, new Vector4((float)alt, air.Top, air.ScaleHeight, width));
@@ -2305,17 +3111,22 @@ namespace NaturalWeather
                 // the others the small heaps that stand alone are left out and a shallow layer's heaps are read half as large
                 // again: fewer, larger, flatter. Which it is goes by the day (the planet's own), eased over some minutes.)
                 {
-                    uint dayNow = unchecked((uint)(long)Math.Floor(Planetarium.GetUniversalTime() / Math.Max(body.rotationPeriod, 3600.0)));
+                    uint dayNow = unchecked((uint)(long)Math.Floor(Clock / Math.Max(body.rotationPeriod, 3600.0)));
                     uint h = dayNow * 2654435761u + 40503u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
                     float wanted = HeldHabit >= 0f ? HeldHabit : (h & 0xffff) / 65536f < 0.12f ? 0f : 1f;
                     habit = float.IsNaN(habit) ? wanted : Mathf.MoveTowards(habit, wanted, Time.unscaledDeltaTime / 300f);
                     // (and on the usual day the heaps that reach the layer's top spread out under it, and no heap is round)
-                    m.SetVector("_CloudHabit", new Vector4(habit, Mathf.Lerp(1f, Broader, habit), LidSpread * habit, Mathf.Lerp(70f, Pushed, habit)));
+                    m.SetVector("_CloudHabit", new Vector4(Mathf.Lerp(PuffsLeave, 1f, habit), Mathf.Lerp(PuffsBroader, Broader, habit), LidSpread * habit, Mathf.Lerp(70f, Pushed, habit)));
                 }
-                m.SetVector(idSun, new Vector4(toSun.x, toSun.y, toSun.z, 1.0f * brightness));
+                m.SetVector(idSun, skies ? new Vector4(lamp.x, lamp.y, lamp.z, lampWorld ? ownBright : brightness) : new Vector4(toSun.x, toSun.y, toSun.z, 1.0f * brightness));
+                m.SetVector(idAirSun, new Vector4(toSun.x, toSun.y, toSun.z, 0f));      // (the haze is the sun's always: the game draws none by moonlight)
                 // (the second form's sun above the air as SunTint2 says: the air's own table colours it on the way down, at a low sun
                 // the most)
-                m.SetVector(idSunTint, Two ? new Vector4(SunTint2.x, SunTint2.y, SunTint2.z, night) : new Vector4(1f, 0.985f, 0.96f, night));
+                // (the first form's sun above the air as SunTint1 says, and white under a deck of cloud (DeckWhite1): what a deck
+                // passes down is the sun's light and the blue sky's mixed)
+                Vector3 tint1 = Vector3.Lerp(SunTint1, Vector3.one, Mathf.Clamp01(DeckWhite1 * overhead * overhead));
+                if (skies) tint1 = Vector3.Scale(lampWorld ? Vector3.one : tint1, new Vector3(lampLight.r, lampLight.g, lampLight.b));
+                m.SetVector(idSunTint, Two ? new Vector4(SunTint2.x, SunTint2.y, SunTint2.z, night) : new Vector4(tint1.x, tint1.y, tint1.z, night));
                 // (a full Mun's own light on a veil of ice: twelve times the night's light from all round, which is the sky's
                 // glow and the Mun's light scattered about together; at twice, the ring and the glow round the Mun were lost)
                 m.SetVector(idMoon, new Vector4(toMoon.x, toMoon.y, toMoon.z, 12f * night * moonLit));
@@ -2328,11 +3139,15 @@ namespace NaturalWeather
                 // (the air's light scattered again and again: in the second form once, its clouds far off as milky as the hills there)
                 m.SetVector(idHaze, new Vector4(noiseHasMips ? 1f : 0f, 40f, Two ? HazeAir2.x : 1.5f, Two ? HazeAir2.y : 1f));
                 m.SetVector(idFlashA, FlashVector(0)); m.SetVector(idFlashB, FlashVector(1));
+                m.SetVector(idFlashWasA, flashWasA); m.SetVector(idFlashWasB, flashWasB); m.SetVector(idFlashWas, flashWas);
                 m.SetVector(idHoleA, HoleVector(0)); m.SetVector(idHoleB, HoleVector(1)); m.SetVector(idHoleC, HoleVector(2));
-                m.SetVector(idFlashTint, new Vector4(0.75f, 0.8f, 1f, stroke ? StrokeSpread : 900f));
+                m.SetVector(idFlashTint, new Vector4(FlashColour.x, FlashColour.y, FlashColour.z, stroke ? StrokeSpread : 900f));
+                m.SetVector(idFlashShade, FlashShade); m.SetVector(idFlashLook, FlashLook); m.SetVector(idLobes, Underside); m.SetVector(idSmall, Small); m.SetVector(idBase, BaseLook); m.SetVector(idBlotch, Blotch); m.SetVector(idTower, TowerLook); m.SetVector(idFarTop, FarTop); m.SetVector(idPads, Pads); m.SetVector(idPadsEdge, PadsEdge);
                 m.SetVector(idFlashDown, new Vector4(flashes > 0 ? flashDown[0] : 0f, flashes > 1 ? flashDown[1] : 0f, RainSpread, stroke ? RainBright : 0f));
                 for (int i = 0; i < 6; i++) { m.SetVector(idCellA[i], cellA[i]); m.SetVector(idCellB[i], cellB[i]); m.SetVector(idCellC[i], cellC[i]); }
                 m.SetVector("_CloudTwistA", twistA); m.SetVector("_CloudTwistB", twistB);
+                m.SetVector(idWisps, WispsLook);
+                m.SetVector(idCirrus, CirrusLook);
                 m.SetVector("_CloudShelfA", shelfA); m.SetVector("_CloudShelfB", shelfB); m.SetVector("_CloudShelfC", shelfC);
                 m.SetVector("_CloudEyeA", eyeA); m.SetVector("_CloudEyeB", eyeB); m.SetVector("_CloudEyeC", eyeC); m.SetVector("_CloudEyeD", eyeD);
                 m.SetVector(idSunFixed, ToFixed(toSun));
@@ -2341,7 +3156,7 @@ namespace NaturalWeather
                 // (w: whether the walk may ask the shadow's map what lies towards the sun)
                 m.SetVector(idShadowY, new Vector4(shadowY.x, shadowY.y, shadowY.z, shadows && shadowMapB != null && shadowMapB.IsCreated() ? 1f : 0f));
                 // (the light field the walk reads: the one made whole; nought in w where there is none yet)
-                bool lightOn = LightField && !lightHigh && lightReady && lightRead != null;
+                bool lightOn = LightField && !lightHigh && !skies && lightReady && lightRead != null;
                 SetLight(m, readMid, readEast, readNorth, readLow, readStep, lightOn ? 1f : 0f, fx, fy, fz);
                 m.SetTexture(idLight, lightOn ? (Texture)lightRead : Texture2D.whiteTexture);
                 m.SetTexture(idShape, shape); m.SetTexture(idDetail, detail);
@@ -2374,6 +3189,7 @@ namespace NaturalWeather
                 m.SetVector(idFieldLevD, new Vector4(fieldLevels[12], fieldLevels[13], fieldLevels[14], fieldLevels[15]));
                 m.SetTexture(idMap, mapFine != null && mapFine.IsCreated() ? (Texture)mapFine : map.A); m.SetTexture(idMapB, map.B); m.SetTexture(idMapC, map.C);
                 m.SetTexture(idLut, air.Lut);
+                if (skies) air.Hand(m, R, Skies.Knee);
             }
 
             if (map.A != null)
@@ -2403,6 +3219,15 @@ namespace NaturalWeather
             }
 
             Mark("shared");
+            // ---- the clouds' shade in the air (Skies.cs)
+            if (skies)
+            {
+                Material airWalk = Skies.AirWalk;
+                Common(airWalk, farCam, Skies.Shades);
+                Skies.Hand(airWalk, thick / 0.07f);
+                airWalk.SetVector(idStage, new Vector4(7f, 0f, 0f, 0f));
+                airWalk.SetVector("_CloudJitter", new Vector4(0f, 0f, 0f, WalkPixel(farCam, quality)));
+            }
             // ---- the shadow map (made in the far camera's drawing, used by both)
             if (shadows)
             {
@@ -2414,8 +3239,11 @@ namespace NaturalWeather
                     shadowMapB.Create();
                 }
                 if (shadowWalk == null) shadowWalk = new Material(walkShader) { name = "Natural Weather: shadow walk" };
-                if (shadowWalk.shader != WalkWhole) shadowWalk.shader = WalkWhole;
+                Shader shadowBy = skies ? Skies.Shade : WalkWhole;
+                if (shadowWalk.shader != shadowBy) shadowWalk.shader = shadowBy;
                 Common(shadowWalk, farCam, Shadow);
+                shadowWalk.SetVector(idSun, new Vector4(toSun.x, toSun.y, toSun.z, brightness));      // (the shadow on the land and the sea is the sun's)
+                if (skies) Skies.Hand(shadowWalk, thick / 0.07f);
                 shadowWalk.SetVector(idStage, new Vector4(4f, 0f, 0f, 0f));
                 // (and how wide a pixel of the far camera's walk is for each metre off, by which the shader chooses the near shapes or
                 // the far field at each place of the map as the walk chooses them for it: told only of the map's own 512 dots, it
@@ -2439,7 +3267,7 @@ namespace NaturalWeather
             float overTop = (float)alt - shellTop;
             if (!lightHigh && overTop > 15000f) { lightHigh = true; lightReady = false; lightBand = -1; }
             else if (lightHigh && overTop < 12000f) lightHigh = false;
-            if (LightField && !lightHigh)
+            if (LightField && !lightHigh && !skies)
             {
                 if (lightMaking == null) { lightRead = MakeLight("read"); lightMaking = MakeLight("being made"); lightReady = false; lightBand = -1; }
                 if (lightBody != body.bodyName) { lightBody = body.bodyName; lightReady = false; lightBand = -1; lightCamKnown = false; }
@@ -2501,6 +3329,9 @@ namespace NaturalWeather
             CopyNow = (two ? "the second form's " : "the ") + (walkNow == whole ? "whole shader" : walkNow == storm ? "storm's copy" : "calm copy");
 #endif
 
+            // (and where the skies grown beforehand are drawn, their own)
+            if (skies) walkNow = ((scene && SkiesWake.Any) || eyeA.w > 0f || twistA.w > 0f || shelfA.w > 0f) && Skies.Rare != null ? Skies.Rare : Skies.Walk;
+            skiesNow = skies; skiesThick = thick / 0.07f;
             Mark("which shader");
             // ---- under the sea nothing of the clouds is laid on: what shows of the sky from below comes through the water's
             // window overhead, which the sea's own pass under the water draws. Laid on as everywhere, they showed through the sea
@@ -2511,12 +3342,14 @@ namespace NaturalWeather
             {
                 float tanU = Mathf.Tan(nearCam.fieldOfView * 0.5f * Mathf.Deg2Rad);
                 float glass = nearCam.nearClipPlane * Mathf.Sqrt(1f + tanU * tanU * (1f + nearCam.aspect * nearCam.aspect)) + 0.25f;
-                underSea = Keystone.Water.Depth(body, (Vector3d)nearCam.transform.position) > glass;
+                underSea = scene && Keystone.Water.Depth(body, (Vector3d)nearCam.transform.position) > glass;
 #if DEV
                 if (underSeaAsBefore) underSea = false;
 #endif
             }
             // ---- each camera's clouds
+            // (from far off nothing stands between the eye and the highest cloud but what is nearer than that)
+            if (!scene) clear = Mathf.Max(0f, (float)alt - shellTop);
             const float nearReach = 450f;
             bool nearWanted = split && alt > shellBottom - nearReach && alt < shellTop + nearReach;
             Setup(far, farCam, split ? farCam.nearClipPlane * 0.98f : 0f, 0f, quality, shadows, true, Common, body, camFixed, ToFixed, shadowMidScene, sunUp, clear, first);
@@ -2528,7 +3361,7 @@ namespace NaturalWeather
             }
             Mark("each camera");
             Laying(farCam, nearCam);
-            Drawing = true;
+            Drawing = scene;
             Mark("laying");
             // (the words twice a second, not a new string every frame)
             if (Time.unscaledTime - reportAt > 0.5f || Report.Length == 0)
@@ -2546,7 +3379,9 @@ namespace NaturalWeather
         readonly Vector4[] keptCellA = new Vector4[6], keptCellB = new Vector4[6], keptCellC = new Vector4[6];
         // (the storms as drawn this frame; and for the second form the most each storm's reach and top have been, by its number,
         // kept while it is found: see the shell in Frame)
-        readonly WeatherCell[] cellsNow = new WeatherCell[6];
+        readonly WeatherCell[] cellsNow = new WeatherCell[Skies.MostStorms];
+        int twistId; double twistLat, twistLon, twistUt, twistBy; Vector4 twistNow; float twistTall, twistRound;     // (the tornado in sight as it is drawn: which, where, when it was put there, how far it went round in the step before; its foot in the scene, and how high its cloud's base is)
+        Vector4 eyeNow; float eyeTurnedNow;         // (the cyclone in sight: its middle from the planet's, the scene's axes, and its strongest wind's radius; how far its core has turned)
         readonly Dictionary<int, Vector2> heldSize = new Dictionary<int, Vector2>();
         readonly List<int> heldGone = new List<int>();
         // (the second form's wind aloft for the anvils and how unstable the air is for the domes, eased, and the game's time they
@@ -2571,7 +3406,8 @@ namespace NaturalWeather
             // (by nearness alone, weak storms the shader does not draw (under 0.15: cellAt) crowded drawn ones further off out of
             // the six, and those popped in and out whole as the near ones' strength crossed 0.15 (the second review))
             cells.Sort((a, b) => a.Strength >= 0.15f != b.Strength >= 0.15f ? (a.Strength >= 0.15f ? -1 : 1) : Distance(body, a, here).CompareTo(Distance(body, b, here)));
-            if (cells.Count > 6) cells.RemoveRange(6, cells.Count - 6);
+            int most = Skies.Drawing ? Skies.MostStorms : 6;
+            if (cells.Count > most) cells.RemoveRange(most, cells.Count - most);
             // (the sizes held only for storms still found, every one of them, not only the six)
             heldGone.Clear();
             foreach (int id in heldSize.Keys)
@@ -2609,13 +3445,28 @@ namespace NaturalWeather
         // field took a quarter to a third of the old middle's time, as close to the truth from the ground and inside a layer,
         // and closer than the old middle flying at 150 m/s and turning ten degrees a second (research/rendering/experiments/
         // cloud-light-field.md, research/rendering/notes/clouds-plan.md 3).)
-        static int FarDiv(int quality) => quality == 2 ? 2 : 4;
+        // (The skies' (Skies.cs) go by the picture's height too: some 280 rows of lines for "middle", 540 for "higher", 210 for "lower". With a quarter
+        // each way a screen of 3840 by 2160 walked four times the lines of one of 1920 by 1080 and showed no more for it, its pixels being half as wide:
+        // in the lab one of 2560 by 1440 with five pixels to a dot came as close to the truth, seen from where one sits, as 1920 by 1080 with four
+        // (clouds/flydiv.py, 2026-12-27).)
+        // Outside flight a whole world may fill the picture, every line of it meeting cloud, and little moves there: 180 rows, and 280 for "higher".
+#if DEV
+        static float farRows = 180f;
+        /// <summary>(development builds) How many rows of lines the clouds are walked with outside flight.</summary>
+        public static string FarRows(string rows) { if (float.TryParse(rows, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float r) && r > 50f) farRows = r; return "rows " + farRows; }
+#else
+        const float farRows = 180f;
+#endif
+        static int FarDiv(int quality, int high, bool skies) =>
+            !skies ? (quality == 2 ? 2 : 4)
+            : sight != Sight.Scene ? Mathf.Clamp(Mathf.RoundToInt(high / (quality == 2 ? 280f : farRows)), 4, 8)
+            : quality == 2 ? Mathf.Clamp(Mathf.RoundToInt(high / 540f), 2, 4) : Mathf.Clamp(Mathf.RoundToInt(high / (quality == 0 ? 210f : 280f)), 4, 8);
 
         // (How wide a pixel of the far camera's walk is, for each metre off: as Setup sizes that walk's pictures (makesShadow), and
         // as the shader's formWeather works out formPer from them.)
-        static float WalkPixel(Camera cam, int quality)
+        float WalkPixel(Camera cam, int quality)
         {
-            int div = FarDiv(quality);
+            int div = FarDiv(quality, cam.pixelHeight, skiesNow);
             int w = Mathf.Max(16, cam.pixelWidth / div);
             int kept = Finer ? div * w : w;
             return 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * cam.aspect / kept;
@@ -2733,29 +3584,32 @@ namespace NaturalWeather
             if (wide < 64 || high < 64) return;
             // (the far camera's: a quarter of the picture's size each way, a half for "higher" (FarDiv); the near camera's clouds,
             // soft mist within 400 m, a third always unless "higher")
-            int div = makesShadow ? FarDiv(quality) : quality == 2 ? 2 : 3;
+            int div = makesShadow ? FarDiv(quality, high, skiesNow) : quality == 2 ? 2 : 3;
             int w = Mathf.Max(16, wide / div), h = Mathf.Max(16, high / div);
             // (What is kept from frame to frame is the picture's own size where the walk is done at half of it: each frame's
             // lines of sight go through a different one of the four pixels each of the walk's dots stands for, and over
             // four frames the kept picture is as fine as the screen. See the shader, where the frames are taken together.)
-            bool finer = Finer && (div == 2 || div == 4);
+            bool finer = Finer && (div == 2 || div == 4 || makesShadow);
 #if DEV
             if (Trial == 22f) finer = false;        // (for comparing: what is kept, at the walk's own size, as before)
 #endif
             // (the far camera's kept pixels count their own lines (cloudskeep.glsl); the near camera's are taken together as before)
             bool counts = finer && makesShadow;
+            // (and the skies' are samples that go each with its own cloud (skieskeep.glsl): they lie on the screen's own grid, and what is
+            // known of each beside its light is written in four whole numbers of two bytes)
+            bool samples = counts && skiesNow;
             int keptW = finer ? w * div : w, keptH = finer ? h * div : h;
-            // (What the far camera keeps is held to the sky (cloudskeep.glsl): the screen's kept size and a margin of a sixteenth of its
+            // (What the far camera keeps of the older clouds is held to the sky (cloudskeep.glsl): the screen's kept size and a margin of a sixteenth of its
             // height each side, 1.20 times the screen's pixels at 1920 by 1080, so that the camera may turn that far before it is held
             // anew. Its copy on the screen's own grid, laid each frame (Shown), is what everything else reads.)
-            int margin = counts ? Mathf.Max(8, keptH / 16) : 0, heldW = keptW + 2 * margin, heldH = keptH + 2 * margin;
-            if (p.Now == null || p.Now.width != w || p.Now.height != h || p.HistA == null || p.HistA.width != heldW || p.HistA.height != heldH || counts != (p.Shown != null))
+            int margin = counts && !samples ? Mathf.Max(8, keptH / 16) : 0, heldW = keptW + 2 * margin, heldH = keptH + 2 * margin;
+            if (p.Now == null || p.Now.width != w || p.Now.height != h || p.HistA == null || p.HistA.width != heldW || p.HistA.height != heldH || counts != (p.Shown != null) || samples != (p.HistDA.format == RenderTextureFormat.ARGB64))
             {
-                foreach (RenderTexture t in new[] { p.Now, p.NowD, p.HistA, p.HistDA, p.HistB, p.HistDB, p.Shown, p.ShownD }) if (t != null) { t.Release(); Destroy(t); }
-                p.Shown = p.ShownD = null;
-                RenderTexture Make(RenderTextureFormat f, string name, int across, int up)
+                foreach (RenderTexture t in new[] { p.Now, p.NowD, p.Line, p.News, p.Trust, p.HistA, p.HistDA, p.HistB, p.HistDB, p.Shown, p.ShownD }) if (t != null) { t.Release(); Destroy(t); }
+                p.Line = p.News = p.Trust = p.Shown = p.ShownD = null;
+                RenderTexture Make(RenderTextureFormat f, string name, int across, int up, bool copies = false)
                 {
-                    var t = new RenderTexture(across, up, 0, f, RenderTextureReadWrite.Linear) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "Natural Weather: " + p.Name + " clouds, " + name };
+                    var t = new RenderTexture(across, up, 0, f, RenderTextureReadWrite.Linear) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, useMipMap = copies, autoGenerateMips = false, name = "Natural Weather: " + p.Name + " clouds, " + name };
                     t.Create();
                     return t;
                 }
@@ -2763,10 +3617,28 @@ namespace NaturalWeather
                 // land's light, for the shadow's pass to tint (cloudshade.glsl, aboveTint); the walk's with, b and a, where in its dot
                 // each line went; the kept one with, b, how many of its own lines each kept pixel holds (cloudskeep.glsl))
                 p.Now = Make(RenderTextureFormat.ARGBHalf, "this frame", w, h); p.NowD = Make(RenderTextureFormat.ARGBHalf, "this frame's distance", w, h);
-                p.HistA = Make(RenderTextureFormat.ARGBHalf, "taken together", heldW, heldH); p.HistDA = Make(RenderTextureFormat.ARGBHalf, "distance taken together", heldW, heldH);
-                p.HistB = Make(RenderTextureFormat.ARGBHalf, "taken together (2)", heldW, heldH); p.HistDB = Make(RenderTextureFormat.ARGBHalf, "distance taken together (2)", heldW, heldH);
-                if (counts) { p.Shown = Make(RenderTextureFormat.ARGBHalf, "laid on the screen", keptW, keptH); p.ShownD = Make(RenderTextureFormat.RGHalf, "distance laid on the screen", keptW, keptH); }
+                p.HistA = Make(RenderTextureFormat.ARGBHalf, "taken together", heldW, heldH); p.HistDA = Make(samples ? RenderTextureFormat.ARGB64 : RenderTextureFormat.ARGBHalf, "distance taken together", heldW, heldH);
+                p.HistB = Make(RenderTextureFormat.ARGBHalf, "taken together (2)", heldW, heldH); p.HistDB = Make(samples ? RenderTextureFormat.ARGB64 : RenderTextureFormat.ARGBHalf, "distance taken together (2)", heldW, heldH);
+                if (samples)
+                {
+                    p.Line = Make(RenderTextureFormat.ARGBHalf, "told of each line", w, h); p.News = Make(RenderTextureFormat.ARGBHalf, "what is new on each line", w, h);
+                    p.Trust = Make(RenderTextureFormat.ARGB32, "how far what is kept is believed", w, h);
+                    p.HistA.filterMode = p.HistB.filterMode = p.HistDA.filterMode = p.HistDB.filterMode = p.Line.filterMode = p.News.filterMode = FilterMode.Point;
+                }
+                if (counts) { p.Shown = Make(RenderTextureFormat.ARGBHalf, "laid on the screen", keptW, keptH, skiesNow); p.ShownD = Make(samples ? RenderTextureFormat.ARGBHalf : RenderTextureFormat.RGHalf, "distance laid on the screen", keptW, keptH); }
+                p.NowAll = new RenderTargetIdentifier[] { p.Now, p.NowD };
+                FreeFound(p);
                 p.HavePrev = false; p.HeldOk = false;
+            }
+            if (skiesNow && p.Found[0] == null)
+            {
+                // (whole numbers in it, and distances to the metre: 32 bits each. Read back dot for dot, never between them)
+                for (int n = 0; n < 4; n++)
+                {
+                    p.Found[n] = new RenderTexture(w, h, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Natural Weather: " + p.Name + " clouds, found on the lines (" + (n + 1) + ")" };
+                    p.Found[n].Create();
+                }
+                p.FoundAll = new RenderTargetIdentifier[] { p.Found[0], p.Found[1], p.Found[2], p.Found[3] };
             }
             if (p.Walk == null)
             {
@@ -2785,7 +3657,14 @@ namespace NaturalWeather
             if (walkNow != null && p.Walk.shader != walkNow) p.Walk.shader = walkNow;
             if ((cam.depthTextureMode & DepthTextureMode.Depth) == 0) { cam.depthTextureMode |= DepthTextureMode.Depth; p.AskedDepth = true; }
 
+            // (and what takes the frames together: the skies have a way of their own (samples, above). Its values are set again below)
+            Shader keepBy = samples ? Skies.Keep : keepShader;
+            if (p.Together.shader != keepBy) { p.Together.shader = keepBy; p.Lay.shader = keepBy; p.HavePrev = false; }
+
             common(p.Walk, cam, w);
+            if (skiesNow && makesShadow) Skies.Look(w, h);
+            if (skiesNow) Skies.Hand(p.Walk, skiesThick);
+            if (skiesNow && p.Walk.shader == Skies.Rare) { if (sight == Sight.Scene) SkiesWake.Hand(p.Walk); else p.Walk.SetVector("_SkyWakeLook", Vector4.zero); }
             common(p.Together, cam, w);
             common(p.Lay, cam, w);
             p.Walk.SetVector(idStage, new Vector4(2f, frame % 64, from, to));
@@ -2820,18 +3699,53 @@ namespace NaturalWeather
                 }
             }
             p.Walk.SetVector("_CloudJitter", jitter);
+            if (skiesNow && makesShadow)
+            {
+                // (what is drawn before the walk, for the same picture and the same width of a dot: Skies.Before)
+                Material tables = Skies.Tables, scout = Skies.Scout;
+                common(tables, cam, w); Skies.Hand(tables, skiesThick);
+                common(scout, cam, w); Skies.Hand(scout, skiesThick);
+                scout.SetVector("_CloudJitter", jitter);
+                scout.SetVector(idAim, new Vector4(1f / w, 1f / h, 0f, 0f));
+            }
             p.Together.SetVector("_CloudJitter", jitter);
 
             // where this camera was last frame (in the planet's axes), for taking the frames together
             float tanY = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad), tanX = tanY * cam.aspect;
             // (nothing kept used after a jump of the camera (Frame), a move of 5 km or more, or on another world)
-            bool usable = p.HavePrev && !jumped && p.PrevBody == body.bodyName && (camFixed - p.PrevAt).magnitude < 5000.0;
+            bool usable = p.HavePrev && !jumped && p.PrevBody == body.bodyName && (camFixed - p.PrevAt).magnitude < (sight == Sight.Scene ? 5000.0 : 0.25 * camFixed.magnitude);
             Vector3d moved = camFixed - p.PrevAt;
             // (and where each pixel's cloud was is further upwind by what the wind carried it since (Frame, windNow): left out, a heap
             // 2 km off in a wind of 15 m/s slid an eighth of a pixel a frame through what was kept, and its edges trailed)
             double since = windUt - p.PrevUt;
             Vector3d carried = moved - (Math.Abs(since) > 3600.0 ? Vector3d.zero : windNow * since);
             p.Together.SetVector(idPrevAt, new Vector4((float)carried.x, (float)carried.y, (float)carried.z, usable ? 1f : 0f));
+            if (samples)
+            {
+                // (the middle clouds and the high ice each with a wind of its own: skieskeep.glsl, cameFrom)
+                bool follows = Math.Abs(since) <= 3600.0;
+                Vector3d mid = moved - (follows ? windMidNow * since : Vector3d.zero);
+                double turns = follows ? Skies.IceTurns(since, camFixed.magnitude) : 0.0;
+                p.Together.SetVector(idPrevMid, new Vector4((float)mid.x, (float)mid.y, (float)mid.z, 0f));
+                p.Together.SetVector(idPrevIce, new Vector4((float)(moved.x + turns * camFixed.y), (float)(moved.y - turns * camFixed.x), (float)moved.z, (float)turns));
+            }
+            // (and a cyclone's core goes round its eye: cloudskeep.glsl, cameFrom)
+            float round = eyeNow.w > 0f ? Mathf.DeltaAngle(p.PrevTurned * Mathf.Rad2Deg, eyeTurnedNow * Mathf.Rad2Deg) * Mathf.Deg2Rad : 0f;
+            Vector3d coreUp = toFixed(((Vector3)eyeNow).normalized), coreMid = eyeNow.w > 0f ? toFixed((Vector3)eyeNow) - camFixed : Vector3d.zero;
+            p.Together.SetVector("_CloudCoreAt", new Vector4((float)coreMid.x, (float)coreMid.y, (float)coreMid.z, Mathf.Abs(round) < 0.1f && round != 0f ? 4f * eyeNow.w : 0f));
+            p.Together.SetVector("_CloudCoreWent", new Vector4((float)coreUp.x * round, (float)coreUp.y * round, (float)coreUp.z * round, 0f));
+            p.PrevTurned = eyeTurnedNow;
+            // (and a tornado goes its own way, turning)
+            Vector3d twistFoot = twistNow.w > 0f ? toFixed((Vector3)twistNow) : Vector3d.zero, twistUp = twistNow.w > 0f ? twistFoot.normalized : Vector3d.zero;
+            bool same = twistNow.w > 0f && p.PrevTwist == twistId && Math.Abs(twistBy) < 0.3;
+            Vector3d twistFrom = twistFoot - camFixed, twistWas = same ? p.PrevTwistFoot - p.PrevAt - twistFrom : Vector3d.zero;
+            p.Together.SetVector("_CloudTwistAt", new Vector4((float)twistFrom.x, (float)twistFrom.y, (float)twistFrom.z, same && twistWas.magnitude < 500.0 ? twistTall : 0f));
+            p.Together.SetVector("_CloudTwistUp", new Vector4((float)twistUp.x, (float)twistUp.y, (float)twistUp.z, (float)(0.04 * twistRound % (2.0 * Math.PI))));
+            p.Together.SetVector("_CloudTwistWas", new Vector4((float)twistWas.x, (float)twistWas.y, (float)twistWas.z, (float)twistBy));
+            // (the way it leans is the walk's own: skies.glsl, funnel)
+            Vector3d twistLean = twistNow.w > 0f ? toFixed(Vector3.Cross(((Vector3)twistNow).normalized, new Vector3(0.31f, 0.87f, 0.38f)).normalized) : Vector3d.zero;
+            p.Together.SetVector("_CloudTwistLean", new Vector4((float)twistLean.x, (float)twistLean.y, (float)twistLean.z, twistNow.w));
+            p.PrevTwist = twistNow.w > 0f ? twistId : 0; p.PrevTwistFoot = twistFoot;
             // (w: how much of this frame's walk a kept pixel takes: 0.07 since 2026-10-21, 0.14 until then. Set beside the same view
             // taken together over 64 frames, the game's picture was grainy all over every heap: the walk's own noise, half taken
             // away; the shading that gives each lobe its form was lost in it, and a sky of heaps looked like cotton (the owner: the
@@ -2850,8 +3764,8 @@ namespace NaturalWeather
             if (counts)
             {
                 // (held anew after a cut, when a corner of the screen comes within two pixels of its edge, or when the field of view
-                // changes; read this frame from what it was held to last frame)
-                bool anew = !usable || !p.HeldOk || heldToScreen || Mathf.Abs(cam.fieldOfView - p.HeldFov) > 0.002f * p.HeldFov;
+                // changes; read this frame from what it was held to last frame. The skies' samples lie on the screen: every frame)
+                bool anew = samples || !usable || !p.HeldOk || heldToScreen || Mathf.Abs(cam.fieldOfView - p.HeldFov) > 0.002f * p.HeldFov;
                 for (int c = 0; c < 4 && !anew; c++)
                 {
                     Vector3 v = camA + camR * (tanX * (c % 2 == 0 ? -1f : 1f)) + camU * (tanY * (c < 2 ? -1f : 1f));
@@ -2885,6 +3799,9 @@ namespace NaturalWeather
             // warp 4, as 4 over the rate. Nought for the near camera's.)
             float warpShare = Mathf.Min(1f, 4f / Mathf.Max(1f, TimeWarp.CurrentRate));
             Vector4 keep = counts ? new Vector4(Mathf.Max(1f, 6.5f * warpShare * keepSaid.x), Mathf.Max(1f, 4f * warpShare * keepSaid.y), 0.25f * keepSaid.z, 0.25f * keepSaid.w) : Vector4.zero;
+            // (seen from outside flight at the clock's own pace all goes as it is told to: what is kept there is not held to this frame's lines at all, w under nought. Clouds a pixel or two wide, as most are from an
+            // orbit, stand between the lines, and were pressed away: skieskeep.glsl, foretold)
+            if (samples && sight != Sight.Scene && warpShare >= 1f) keep.w = -keep.w;
             p.Together.SetVector(idKeep, keep);
             p.Lay.SetVector(idKeep, keep);      // (for the count shown in development builds' trial 26 only)
             p.PrevAt = camFixed;
@@ -2904,7 +3821,7 @@ namespace NaturalWeather
             // (the far camera's clouds, as they will be laid this frame, and how far off they are, for Keystone's pass that writes
             // the motion of what lies beyond the near camera: where they hide most of what is behind them, a smoothing between
             // frames follows them, not the ground under them)
-            if (makesShadow) TellFarMotion(shown, shownD);
+            if (makesShadow && sight == Sight.Scene) TellFarMotion(shown, shownD);
             // (Scatterer's sun flare, its rays and its ghosts, dimmed by how much of the sun these clouds let through: its shader
             // multiplies them by the alpha of the global texture `scattererReconstructedCloud` where the sun stands in the picture,
             // which Scatterer sets white once, at its flare's making, for a mod of raymarched clouds to hand over. The far camera's
@@ -2916,19 +3833,50 @@ namespace NaturalWeather
             if (makesShadow) Shader.SetGlobalTexture(idFlareCloud, shown);
             p.Together.SetTexture(idNow, p.Now); p.Together.SetTexture(idNowD, p.NowD);
             p.Together.SetTexture(idHist, histIn); p.Together.SetTexture(idHistD, histDIn);
+            if (samples)
+            {
+                // (what is the same for all the pixels that ask for a line is worked out once, for each line, before them: skieskeep.glsl, toldOf. By the same values)
+                if (p.Told == null) p.Told = new Material(keepBy) { name = "Natural Weather: told of each line" };
+                else if (p.Told.shader != keepBy) p.Told.shader = keepBy;
+                p.Told.CopyPropertiesFromMaterial(p.Together);
+                p.Told.SetVector(idHeld, new Vector4(keptW, keptH, div, 3f));
+                p.Told.SetTexture(idLine, Texture2D.blackTexture); p.Told.SetTexture(idNews, Texture2D.blackTexture);     // (its own two, which it is drawing)
+                p.Together.SetTexture(idLine, p.Line); p.Together.SetTexture(idNews, p.News);
+                // (and how far what is kept can be believed there, from all the lines round each: skieskeep.glsl, foretold)
+                if (p.Judged == null) p.Judged = new Material(keepBy) { name = "Natural Weather: how far what is kept is believed" };
+                else if (p.Judged.shader != keepBy) p.Judged.shader = keepBy;
+                p.Judged.CopyPropertiesFromMaterial(p.Together);
+                p.Judged.SetVector(idHeld, new Vector4(keptW, keptH, div, 4f)); p.Judged.SetTexture(idTrust, Texture2D.blackTexture);
+                p.Together.SetTexture(idTrust, p.Trust);
+            }
 
             // laid on the picture
-            bool depth = (cam.depthTextureMode & DepthTextureMode.Depth) != 0;
+            bool depth = sight == Sight.Scene && (cam.depthTextureMode & DepthTextureMode.Depth) != 0;
             Vector3 r = cam.transform.right * tanX, u = cam.transform.up * tanY, f = cam.transform.forward;
             Material over = p.Over;
+            Shader overBy = skiesNow ? Skies.Over : overShader;
+            if (over.shader != overBy)
+            {
+                over.shader = overBy;
+                // (a material given another shader takes that shader's own place in the order of drawing: without this the new clouds
+                // were laid on among or after the flames and the older engine's smoke, over what stood before them)
+                over.renderQueue = LaidQueue;
+            }
+            if (skiesNow) {
+                float relief = shown.useMipMap ? Skies.Relief : 0f;
+                over.SetVector(idShow, Skies.Opened ? new Vector4(Skies.Bend, 2.6f, Skies.Soft, relief) : new Vector4(Skies.Knee, 1f, 0f, relief));
+            }
             // (The sheet the clouds are laid on with stands as far from the camera as the nearest cloud can be, and whatever
             // is drawn nearer than that hides it. What is in front of a cloud the clouds know from the camera's picture of
             // distances, and not everything is in that: the sea of Natural Ocean is not. On Direct3D, where one camera draws
             // the whole scene, the clouds were laid over that sea's nearest waves when the camera was low among them, and over
             // the underside of its surface when the camera was under water (seen 2026-10-11). On OpenGL the near camera
             // draws its stretch of sea after the far camera's clouds, and covered them. The sheet's depth as the graphics
-            // card counts it, which differs from system to system: taken from the camera's own projection.)
-            float sheetOff = Mathf.Clamp(clear * 0.9f, cam.nearClipPlane * 1.02f, cam.farClipPlane * 0.98f);
+            // card counts it, which differs from system to system: taken from the camera's own projection. And it counts it straight ahead: what lies
+            // so far off in a corner of the picture is less deep by the cosine of the way there. Without that, seen from high over the ground, all
+            // cloud between the camera and the ground nearest to it was cut away along an arc wherever that ground was not in the picture's
+            // middle: seen in the main menu, 2026-12-29.)
+            float sheetOff = Mathf.Clamp(clear * 0.9f / Mathf.Sqrt(1f + tanX * tanX + tanY * tanY) / (float)sightScale, cam.nearClipPlane * 1.02f, cam.farClipPlane * 0.98f);
             Matrix4x4 lens = GL.GetGPUProjectionMatrix(cam.projectionMatrix, false);
             over.SetVector(idSheet, new Vector4(1f, 1f, (lens.m22 * -sheetOff + lens.m23) / (lens.m32 * -sheetOff + lens.m33), 1f));
             over.SetVector(idRight, new Vector4(r.x, r.y, r.z, depth ? 1f : 0f));
@@ -2944,7 +3892,7 @@ namespace NaturalWeather
             if (veilAsBefore) veils = false;
 #endif
             over.SetVector(idOver, new Vector4(1f / 2.2f, 1f, 1f, (veils ? 1f : 0f) + (EdgesAsBefore ? 2f : 0f) + (FormTwo && !TopsAsBefore ? 4f : 0f) + (FormTwo && HueKept ? 8f : 0f)));
-            Vector3 upHere = ((Vector3)((Vector3d)cam.transform.position - body.position)).normalized;
+            Vector3 upHere = ((Vector3)EyeOf(cam)).normalized;
             over.SetVector(idVeilUp, new Vector4(upHere.x, upHere.y, upHere.z, (float)body.Radius));
             over.SetTexture(idHist, shown); over.SetTexture(idHistD, shownD);
 
@@ -2962,8 +3910,11 @@ namespace NaturalWeather
             p.Draw.SetGlobalTexture(idOthersDist, shownD);
             // (none laid on under the sea: nor is the smoke to be dimmed by them)
             p.Draw.SetGlobalVector(idOthers, new Vector4(late || underSea ? 0f : 1f, clear, 0f, 0f));
+            // (and for what lays smoke on after these are taken back: Laid)
+            if (!late && !underSea && sight == Sight.Scene) { laidCam = cam; laidFrame = Time.frameCount; laidPic = shown; laidDist = shownD; }
+            else if (laidCam == cam) laidFrame = -1;
             p.After.SetGlobalVector(idOthers, Vector4.zero);
-            InFront?.Invoke(p.After, cam);
+            if (sight == Sight.Scene) InFront?.Invoke(p.After, cam);
 
             // ---- what is drawn into pictures of its own, once the camera's depth picture is made and before its own picture is
             // begun (see Pass.Early): the far camera's maps, then the walk, which reads them, and its taking together
@@ -2979,15 +3930,29 @@ namespace NaturalWeather
                 p.Early.SetRenderTarget(new RenderTargetIdentifier[] { heapsMap, heapsMapB }, heapsMap);
                 p.Early.DrawMesh(sheet, Matrix4x4.identity, heapsWalk, 0, 0);
             }
+            // (this frame's piece of the light inside the skies grown beforehand)
+            if (makesShadow && skiesNow)
+            {
+                Skies.Work(p.Early);
+                // (and what the shadow and the walk read of the weather and the patches of sky round the camera, and where any cloud can be)
+                Skies.Before(p.Early, AgainTables, AgainScout);
+                // (and which lines towards the sun cloud stands on, for the air's light)
+                Skies.ShadeAir(p.Early, AgainAir);
+            }
             if (shadows && shadowMap != null && makesShadow)
             {
                 p.Early.SetRenderTarget(new RenderTargetIdentifier[] { shadowMap, shadowMapB }, shadowMap);
                 if (shadowStrip >= 0) p.Early.EnableScissorRect(new Rect(0f, shadowStrip * (Shadow / 8), Shadow, Shadow / 8));
-                p.Early.DrawMesh(sheet, Matrix4x4.identity, shadowWalk, 0, 0);
+                for (int n = 0; n < AgainShade; n++) p.Early.DrawMesh(sheet, Matrix4x4.identity, shadowWalk, 0, 0);
                 if (shadowStrip >= 0) p.Early.DisableScissorRect();
+                if (lineFor != null && lineMap != null)
+                {
+                    p.Early.SetRenderTarget(lineMap);
+                    p.Early.DrawMesh(sheet, Matrix4x4.identity, shadowWalk, 0, 0, lineBlock);
+                }
             }
             // (the light field: this frame's band of rows of the one being made, before any walk reads the one made whole)
-            if (makesShadow && LightField && !lightHigh && lightWalk != null && lightMaking != null && lightBand >= 0 && lightBand < LightRound)
+            if (makesShadow && LightField && !lightHigh && !skiesNow && lightWalk != null && lightMaking != null && lightBand >= 0 && lightBand < LightRound)
             {
                 int rows = 2 * (LightHeights / 4 * LightCells * LightLevels), band = (rows + LightRound - 1) / LightRound;
                 p.Early.SetRenderTarget(lightMaking);
@@ -2996,17 +3961,49 @@ namespace NaturalWeather
                 p.Early.DisableScissorRect();
                 lightBand++;
             }
-            p.Early.SetRenderTarget(new RenderTargetIdentifier[] { p.Now, p.NowD }, p.Now);
-            p.Early.DrawMesh(sheet, Matrix4x4.identity, p.Walk, 0, 0);
+            if (skiesNow)
+            {
+                // (the grown skies' walk in its two halves, a program each: along the lines, then the light of what was found on them)
+                Shader litBy = p.Walk.shader == Skies.Rare ? Skies.RareLight : Skies.WalkLight;
+                if (p.Lit == null) p.Lit = new Material(litBy) { name = "Natural Weather: walk's light" };
+                else if (p.Lit.shader != litBy) p.Lit.shader = litBy;
+                p.Lit.CopyPropertiesFromMaterial(p.Walk);
+                for (int n = 0; n < 4; n++) p.Lit.SetTexture(idFound[n], p.Found[n]);
+                for (int n = 0; n < (makesShadow ? AgainWalk : 1); n++)
+                {
+                    p.Early.SetRenderTarget(p.FoundAll, p.Found[0]);
+                    p.Early.DrawMesh(sheet, Matrix4x4.identity, p.Walk, 0, 0);
+                    p.Early.SetRenderTarget(p.NowAll, p.Now);
+                    p.Early.DrawMesh(sheet, Matrix4x4.identity, p.Lit, 0, 0);
+                }
+                // (and one of the six sides of what the camera has all round it, for what stands among the clouds)
+                if (makesShadow && RoundOn && !roundFailed && sight == Sight.Scene)
+                    try { CloudsRound.Draw(p.Early, p.Walk, litBy, sheet, cam, body, frame); }
+                    catch (Exception ex) { roundFailed = true; Keystone.Weather.Round = null; Without("the clouds' light on what stands among them", ex); }
+            }
+            else
+            {
+                p.Early.SetRenderTarget(p.NowAll, p.Now);
+                for (int n = 0; n < (makesShadow ? AgainWalk : 1); n++) p.Early.DrawMesh(sheet, Matrix4x4.identity, p.Walk, 0, 0);
+            }
+            if (samples)
+            {
+                p.Early.SetRenderTarget(new RenderTargetIdentifier[] { p.Line, p.News }, p.Line);
+                for (int n = 0; n < AgainTold; n++) p.Early.DrawMesh(sheet, Matrix4x4.identity, p.Told, 0, 0);
+                p.Early.SetRenderTarget(p.Trust);
+                for (int n = 0; n < AgainTold; n++) p.Early.DrawMesh(sheet, Matrix4x4.identity, p.Judged, 0, 0);
+            }
             p.Early.SetRenderTarget(new RenderTargetIdentifier[] { histOut, histDOut }, histOut);
-            p.Early.DrawMesh(sheet, Matrix4x4.identity, p.Together, 0, 0);
+            for (int n = 0; n < (makesShadow ? AgainKeep : 1); n++) p.Early.DrawMesh(sheet, Matrix4x4.identity, p.Together, 0, 0);
             if (counts)
             {
                 p.Early.SetRenderTarget(new RenderTargetIdentifier[] { p.Shown, p.ShownD }, p.Shown);
-                p.Early.DrawMesh(sheet, Matrix4x4.identity, p.Lay, 0, 0);
+                for (int n = 0; n < AgainLay; n++) p.Early.DrawMesh(sheet, Matrix4x4.identity, p.Lay, 0, 0);
+                // (and its coarser copies, from which skiesover.glsl knows how bright the cloud all round a place is)
+                if (p.Shown.useMipMap) p.Early.GenerateMips(p.Shown);
             }
             // (and the far camera's clouds made small, for their own light over the sky: see Meter)
-            if (makesShadow)
+            if (makesShadow && sight == Sight.Scene)
             {
                 if (meterPic == null || !meterPic.IsCreated())
                 {
@@ -3193,7 +4190,7 @@ namespace NaturalWeather
         public static string Light()
         {
             Color c = deckSaid;
-            return "the clouds' light over the sky " + c.r.ToString("F3") + " " + c.g.ToString("F3") + " " + c.b.ToString("F3") + " (as light), covering " + deckCover.ToString("F2") +
+            return "(the light under them " + byDeck.ToString("F2") + " times the weather's number) the clouds' light over the sky " + c.r.ToString("F3") + " " + c.g.ToString("F3") + " " + c.b.ToString("F3") + " (as light), covering " + deckCover.ToString("F2") +
                    " of it, " + (Time.unscaledTime - deckAt).ToString("F1") + " s ago" + (deckUnsaid ? " (not said: a Keystone older than the deck's light)" : "") + "; " + (instance != null ? instance.meterSaid + (instance.meterRead != null ? " (" + instance.meterRead.Way + ")" : "") : "no clouds") + "; under the sea " + (instance != null && instance.underSea);
         }
         /// <summary>(Development build: both passes' pictures and buffers let go, to be made afresh in the next frame as at a flight's
@@ -3235,13 +4232,128 @@ namespace NaturalWeather
         public static string Tint(string arg) { if (arg == "off") TestNoTint = true; else if (arg == "on") TestNoTint = false; return TintSaid; }
         /// <summary>(Development build: where the brightest moon stands and how lit, as the clouds take it for its ring.)</summary>
         public static string MoonSaid = "";
+        static string lampSaid = "";
+        public static string Lamp() => lampSaid + (lampWorld ? "another world's light, " : "the sun, ") + lampOn.ToString("F2") + (Skies.LitForNow ? ", the light worked out" : ", the light being worked out");
+        /// <summary>(Development build: what is kept of the clouds at places on the screen, "x y;x y;..." in shares from its lower left corner: how much
+        /// they hide, how far off they are (m), and where on the line they begin and end.)</summary>
+        public static string KeptAt(string at)
+        {
+            Pass p = instance != null ? instance.far : null;
+            if (p == null || p.Shown == null) return "no clouds kept";
+            var b = new System.Text.StringBuilder();
+            Vector4 Read(RenderTexture r, float x, float y)
+            {
+                UnityEngine.Rendering.AsyncGPUReadbackRequest q = UnityEngine.Rendering.AsyncGPUReadback.Request(r, 0, Mathf.Clamp((int)(x * r.width), 0, r.width - 1), 1, Mathf.Clamp((int)(y * r.height), 0, r.height - 1), 1, 0, 1, TextureFormat.RGBAFloat);
+                q.WaitForCompletion();
+                return q.hasError ? new Vector4(-1f, -1f, -1f, -1f) : q.GetData<Vector4>()[0];
+            }
+            foreach (string one in at.Split(';'))
+            {
+                string[] xy = one.Trim().Split(' ');
+                float x = float.Parse(xy[0], System.Globalization.CultureInfo.InvariantCulture), y = float.Parse(xy[1], System.Globalization.CultureInfo.InvariantCulture);
+                Vector4 c = Read(p.Shown, x, y), d = Read(p.ShownD, x, y);
+                float first = d.x * 1000f - Mathf.Pow(2f, Mathf.Floor(d.z / 45f) / 3f), last = d.x * 1000f + Mathf.Pow(2f, (d.z % 45f) / 3f);
+                b.Append(x.ToString("F3")).Append(" ").Append(y.ToString("F3")).Append(": hides ").Append((1f - c.w).ToString("F3")).Append(", light ").Append((c.y / Mathf.Max(1f - c.w, 1e-3f)).ToString("F2")).Append(", at ").Append((d.x * 1000f).ToString("F0"))
+                    .Append(" m, from ").Append(first.ToString("F0")).Append(" to ").Append(last.ToString("F0")).Append(" (").Append(d.z.ToString("F1")).Append(")\n");
+            }
+            return b.ToString();
+        }
+
+        /// <summary>(Development build: what this frame's walk of the sky gave, light and distances, and what is shown after the frames are taken together, light and distances, read back
+        /// into PATH one after the other as whole numbers of 4 bytes, the bottom row first; their sizes.)</summary>
+        public static string WalkBack(string where)
+        {
+            Pass p = instance != null ? instance.far : null;
+            if (p == null || p.Now == null || p.Shown == null) return "no clouds";
+            var o = new System.Text.StringBuilder();
+            using (var f = System.IO.File.Create(where))
+                foreach (RenderTexture t in new[] { p.Now, p.NowD, p.Shown, p.ShownD })
+                {
+                    var ask = UnityEngine.Rendering.AsyncGPUReadback.Request(t, 0, TextureFormat.RGBAFloat); ask.WaitForCompletion();
+                    if (ask.hasError) return "not read: " + t.name;
+                    byte[] all = ask.GetData<byte>().ToArray(); f.Write(all, 0, all.Length); o.Append(t.width).Append(' ').Append(t.height).Append(' ');
+                }
+            return o.ToString();
+        }
+
+        static readonly System.Text.StringBuilder watched = new System.Text.StringBuilder();
+        static int watching;
+
+        /// <summary>(Development build: for so many frames from now on, at each frame's end, where the craft stands on the screen, how far off it is, and what is
+        /// kept of the clouds there and round it; Watched() gives it.)</summary>
+        public static string Watch(string frames)
+        {
+            watched.Length = 0;
+            bool runs = watching > 0;
+            watching = int.Parse(frames);
+            if (!runs && instance != null) instance.StartCoroutine(Watching());
+            return "watching";
+        }
+
+        public static string Watched() => watched.ToString();
+
+        static RenderTexture motionCopy, motionFirst, depthCopy;
+        static CommandBuffer motionGrab, motionGrabFirst;
+        static System.Collections.IEnumerator Watching()
+        {
+            var end = new WaitForEndOfFrame();
+            Vector3 was = Vector3.zero;
+            {
+                Camera cam = instance.far.Cam;
+                RenderTexture Make() { var t = new RenderTexture(cam.pixelWidth, cam.pixelHeight, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear) { filterMode = FilterMode.Point }; t.Create(); return t; }
+                if (motionCopy == null) { motionCopy = Make(); motionFirst = Make(); depthCopy = Make(); }
+                motionGrab = new CommandBuffer { name = "test: the motion picture" }; motionGrab.Blit(BuiltinRenderTextureType.MotionVectors, motionCopy); motionGrab.Blit(BuiltinRenderTextureType.Depth, depthCopy);
+                motionGrabFirst = new CommandBuffer { name = "test: the motion picture as the game made it" }; motionGrabFirst.Blit(BuiltinRenderTextureType.MotionVectors, motionFirst); motionGrabFirst.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+                cam.AddCommandBuffer(CameraEvent.BeforeImageEffects, motionGrab); cam.AddCommandBuffer(CameraEvent.BeforeImageEffectsOpaque, motionGrabFirst);
+                watched.Append("depths kept: ").Append(cam.depthTextureMode).Append(" near ").Append(cam.nearClipPlane).Append(" far ").Append(cam.farClipPlane).Append("; ").Append(Keystone.FarMotion.Said).Append("\n");
+            }
+            while (watching > 0)
+            {
+                yield return end;
+                watching--;
+                Pass p = instance != null ? instance.far : null;
+                Vessel v = FlightGlobals.ActiveVessel;
+                if (p == null || p.Shown == null || p.Cam == null || v == null) continue;
+                Vector3 at = p.Cam.WorldToViewportPoint(v.CurrentCoM);
+                if (at.z < 0f || at.x < 0.02f || at.x > 0.98f || at.y < 0.02f || at.y > 0.98f) continue;
+                int side = 9, x0 = (int)(at.x * p.Shown.width) - side / 2, y0 = (int)(at.y * p.Shown.height) - side / 2;
+                x0 = Mathf.Clamp(x0, 0, p.Shown.width - side); y0 = Mathf.Clamp(y0, 0, p.Shown.height - side);
+                UnityEngine.Rendering.AsyncGPUReadbackRequest q = UnityEngine.Rendering.AsyncGPUReadback.Request(p.Shown, 0, x0, side, y0, side, 0, 1, TextureFormat.RGBAFloat), qd = UnityEngine.Rendering.AsyncGPUReadback.Request(p.ShownD, 0, x0, side, y0, side, 0, 1, TextureFormat.RGBAFloat);
+                q.WaitForCompletion(); qd.WaitForCompletion();
+                if (q.hasError || qd.hasError) continue;
+                var c = q.GetData<Vector4>(); var d = qd.GetData<Vector4>();
+                float far = (v.CurrentCoM - p.Cam.transform.position).magnitude;
+                watched.Append(Time.frameCount).Append(" ").Append(v.altitude.ToString("F0")).Append(" m, screen ").Append((at.x * p.Cam.pixelWidth).ToString("F0")).Append(" ").Append(((1f - at.y) * p.Cam.pixelHeight).ToString("F0")).Append(", ").Append(far.ToString("F0")).Append(" m off, sheet ").Append(SheetClear.ToString("F0")).Append(", ").Append(p.Walk != null && p.Walk.shader == Skies.Rare ? "rare" : "plain").Append(";");
+                for (int j = 0; j < side; j += 4)
+                    for (int i = 0; i < side; i += 2)
+                    {
+                        Vector4 one = c[j * side + i], two = d[j * side + i];
+                        float m = two.x * 1000f;
+                        watched.Append(" ").Append((1f - one.w).ToString("F2")).Append("@").Append((m - Mathf.Pow(2f, Mathf.Floor(two.z / 45f) / 3f)).ToString("F0")).Append("/").Append(m.ToString("F0")).Append("/").Append((m + Mathf.Pow(2f, (two.z % 45f) / 3f)).ToString("F0"));
+                    }
+                Vector4[] Block(RenderTexture t, int y) { var r = UnityEngine.Rendering.AsyncGPUReadback.Request(t, 0, x0, side, y, side, 0, 1, TextureFormat.RGBAFloat); r.WaitForCompletion(); return r.hasError ? new Vector4[side * side] : r.GetData<Vector4>().ToArray(); }
+                int flipped = motionCopy.height - side - y0;
+                watched.Append(" | went ").Append(((at.x - was.x) * motionCopy.width).ToString("F1")).Append(" ").Append(((at.y - was.y) * motionCopy.height).ToString("F1"));
+                was = at;
+                foreach (int row in new[] { y0, flipped })
+                {
+                    Vector4[] a = Block(motionFirst, row), b = Block(motionCopy, row), z = Block(depthCopy, row);
+                    watched.Append(" | row ").Append(row).Append(":");
+                    for (int i = 0; i < side * side; i += 10)
+                        watched.Append(" ").Append((a[i].x * motionCopy.width).ToString("F1")).Append(",").Append((a[i].y * motionCopy.height).ToString("F1")).Append(">").Append((b[i].x * motionCopy.width).ToString("F1")).Append(",").Append((b[i].y * motionCopy.height).ToString("F1")).Append("@").Append(z[i].x > 0f ? (1f / ((1f / p.Cam.nearClipPlane - 1f / p.Cam.farClipPlane) * z[i].x + 1f / p.Cam.farClipPlane)).ToString("F0") : "-");
+                }
+                watched.Append("\n");
+            }
+            if (instance != null && instance.far.Cam != null) { instance.far.Cam.RemoveCommandBuffer(CameraEvent.BeforeImageEffects, motionGrab); instance.far.Cam.RemoveCommandBuffer(CameraEvent.BeforeImageEffectsOpaque, motionGrabFirst); }
+        }
+
         public static string Moon() => MoonSaid;
 
         /// <summary>(Development build: the clouds laid on before the see-through things ("1"), after them ("0"), or as it comes ("-1").)</summary>
         public static string First(string v) { HeldFirst = float.Parse(v, System.Globalization.CultureInfo.InvariantCulture); return HeldFirst > 0.5f ? "laid on after everything, as until 0.4.0" : "laid on in their turn among the see-through things (after Scatterer's sky, before smoke)"; }
         static float HeldFirst = -1f;
 
-        public static string Stats() => Report + (CloudsWake.Said.Length > 0 ? "; " + CloudsWake.Said : "") + "; laid on no nearer than " + SheetClear.ToString("F0") + " m, " + (LaidFirst ? "before" : "after") + " the see-through things; noise " + (shape != null ? shape.width + (noiseHasMips ? " with mips" : " no mips") : "none") + "; the map took " + (instance != null ? instance.map.Took.ToString("F2") : "?") + " s; the heaps' map " + (instance != null && instance.heapsOn ? HeapsDots + " dots, " + (HeapsAcross / 1000f).ToString("F1") + " km" : "off") + "; " + why
+        public static string Stats() => Report + (CloudsWake.Said.Length > 0 ? "; " + CloudsWake.Said : "") + (Skies.Drawing && SkiesWake.Said.Length > 0 ? "; " + SkiesWake.Said : "") + "; laid on no nearer than " + SheetClear.ToString("F0") + " m, " + (LaidFirst ? "before" : "after") + " the see-through things; noise " + (shape != null ? shape.width + (noiseHasMips ? " with mips" : " no mips") : "none") + "; the map took " + (instance != null ? instance.map.Took.ToString("F2") : "?") + " s; the heaps' map " + (instance != null && instance.heapsOn ? HeapsDots + " dots, " + (HeapsAcross / 1000f).ToString("F1") + " km" : "off") + "; " + why
             + (instance != null ? "; at " + utWas.ToString("F1") + " s the wind has carried the noise " + (driftWas.x / 1000.0).ToString("F3") + ", " + (driftWas.y / 1000.0).ToString("F3") + ", " + (driftWas.z / 1000.0).ToString("F3") + " km (the wind " + windWas.x.ToString("F2") + ", " + windWas.y.ToString("F2") + ", " + windWas.z.ToString("F2") + " m/s)" + (heldStill ? ", held still" : "")
                 + "; the camera's longitude " + lonGame.ToString("F2") + " by the game, " + lonOwn.ToString("F2") + " by the clouds' axes (apart by " + Apart(lonOwn, lonGame).ToString("F2") + "; the scene stands turned " + turnWas.ToString("F2") + " against the planet)" : "");
 
@@ -3264,8 +4376,6 @@ namespace NaturalWeather
         /// <summary>(Development build: "on" holds the clouds' noise where it is, not carried by the wind, for pictures of before and after within one flight; "off" lets the wind carry it again. It does not make two loads the same sky: see the longitudes in Stats.)</summary>
         public static string Still(string arg) { heldStill = arg != null && arg.Trim() == "on"; return heldStill ? "the clouds' noise held still" : "the clouds' noise carried by the wind"; }
 
-        static Clouds instance;
-        void Start() { instance = this; }
 #endif
     }
 }

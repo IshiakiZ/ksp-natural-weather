@@ -162,6 +162,7 @@ namespace NaturalWeather
         /// <summary>On the game's thread, now and then: where the sun stands, and a few more rows of the land map and the temperatures.</summary>
         public void Keep(double ut)
         {
+            if (guessed) { guessed = false; Mapped = false; Heights = null; eastLand = null; mapNext = mapFrames = 0; mapTook = 0.0; }
             CelestialBody sun = Planetarium.fetch != null ? Planetarium.fetch.Sun : null;
             if (sun != null && Body != sun)
             {
@@ -171,8 +172,35 @@ namespace NaturalWeather
             if (temps == null && Air) MakeTemps();
             // (its cloud's climate, once: the game's folder is known on its own thread alone; the weather worked out before it is forgotten)
             if (!cloudsAsked) { cloudsAsked = true; Clouds = CloudClimate.For(Name, Radius); if (Clouds != null) Model.Forget(); }
-            // (a few dozen points a frame: each asks the terrain, which is not cheap; the whole map is made in a few seconds)
-            if (!Mapped) MapSome(32);
+            // (each point asks the terrain, which is not cheap: a millisecond and a half of them a frame. While a scene is just coming up,
+            // when its frames are long anyway, up to thirty, so that the first sky seen in it is the right one: until 2026-12-27 thirty-two
+            // points a frame, which took so many seconds that the first flight of a session began under a sky made without the land and
+            // the seas, a storm in the sun, and changed to the right one, an overcast in rain, before the player's eyes.)
+            if (!Mapped) MapSome(Time.timeSinceLevelLoad < 3f ? 30.0 : 1.5);
+        }
+
+        bool guessed;       // (the land and the seas are the menu's guess)
+
+        /// <summary>
+        /// (The main menu, where there is no terrain to ask and no sun but the picture's own light:) the land and the seas by the world's map of
+        /// biomes, the sun over a place at a time as told. The first flight reads the land from the terrain (Keep).
+        /// </summary>
+        public void Guess(double ut, double sunLat, double sunLon)
+        {
+            SunLat = sunLat; SunLon = sunLon; SunAt = ut;
+            if (temps == null && Air) MakeTemps();
+            if (!cloudsAsked) { cloudsAsked = true; Clouds = CloudClimate.For(Name, Radius); if (Clouds != null) Model.Forget(); }
+            if (Mapped) return;
+            var h = new float[MapW * MapH];
+            for (int at = 0; at < h.Length; at++)
+            {
+                double lat = -90.0 + (at / MapW + 0.5) * 180.0 / MapH, lon = -180.0 + (at % MapW + 0.5) * 360.0 / MapW;
+                string there = "";
+                try { if (Body.BiomeMap != null) there = Body.BiomeMap.GetAtt(lat * Math.PI / 180.0, lon * Math.PI / 180.0).name.ToLowerInvariant(); } catch (Exception) { }
+                h[at] = Body.ocean && (there.Contains("water") || there.Contains("ocean") || there.Contains("sea")) ? -500f : there.Contains("shore") ? 5f : there.Contains("mountain") ? 2500f : there.Contains("highland") ? 900f : 150f;
+            }
+            Heights = h; Mapped = true; guessed = true; eastLand = null;
+            Model.Forget();
         }
 
         /// <summary>The longitude the sun stands over at a time (the world turns under it, one turn a solar day).</summary>
@@ -187,23 +215,53 @@ namespace NaturalWeather
             return (float)(Math.Sin(la) * Math.Sin(d) + Math.Cos(la) * Math.Cos(d) * Math.Cos(h));
         }
 
-        void MapSome(int points)
+        void MapSome(double milliseconds)
         {
             if (Body.pqsController == null) { Mapped = true; return; }
             if (Heights == null) Heights = new float[MapW * MapH];
-            for (int k = 0; k < points && !Mapped; k++)
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            mapFrames++;
+            for (int k = 0; !Mapped && ((k & 7) != 0 || k == 0 || clock.Elapsed.TotalMilliseconds < milliseconds); k++)
             {
                 int at = mapNext++;
-                if (at >= MapW * MapH) { Mapped = true; break; }
+                if (at >= MapW * MapH)
+                {
+                    Mapped = true;
+                    // (what was worked out without it is forgotten)
+                    Model.Forget();
+                    int seas = 0; double sum = 0.0;
+                    foreach (float h in Heights) { if (h <= 0f) seas++; sum += h; }
+                    Debug.Log("[Natural Weather] the land and seas of " + Name + " read in " + (mapTook + clock.Elapsed.TotalMilliseconds).ToString("F0") + " ms over " + mapFrames + " frames: " + seas + " of " + MapW * MapH + " points under the sea, " + (sum / (MapW * MapH)).ToString("F2") + " m high on the mean");
+                    break;
+                }
                 int row = at / MapW, i = at % MapW;
                 double lat = -90.0 + (row + 0.5) * 180.0 / MapH, lon = -180.0 + (i + 0.5) * 360.0 / MapW;
-                float h;
-                try { h = (float)Body.TerrainAltitude(lat, lon, true); }
-                catch (Exception) { h = 100f; }
-                Heights[at] = h;
+                float high;
+                try { high = (float)Body.TerrainAltitude(lat, lon, true); }
+                catch (Exception) { high = 100f; }
+                Heights[at] = high;
             }
+            mapTook += clock.Elapsed.TotalMilliseconds;
         }
-        int mapNext;
+        int mapNext, mapFrames;
+        double mapTook;
+#if DEV
+        /// <summary>(Development: the land asked again now, against the map as made: how many of its points come out more than a metre off?)</summary>
+        public string MapAgain()
+        {
+            if (!Mapped) return "not made yet: " + mapNext + " of " + MapW * MapH + " points in " + mapFrames + " frames";
+            int off = 0, wrongSide = 0; float most = 0f;
+            for (int at = 0; at < MapW * MapH; at++)
+            {
+                double lat = -90.0 + (at / MapW + 0.5) * 180.0 / MapH, lon = -180.0 + (at % MapW + 0.5) * 360.0 / MapW;
+                float h = (float)Body.TerrainAltitude(lat, lon, true), d = Mathf.Abs(h - Heights[at]);
+                if (d > 1f) off++;
+                if (h > 0f != Heights[at] > 0f) wrongSide++;
+                most = Mathf.Max(most, d);
+            }
+            return "made in " + mapTook.ToString("F0") + " ms over " + mapFrames + " frames; asked again, " + off + " of " + MapW * MapH + " points are more than a metre off, the most " + most.ToString("F1") + " m, " + wrongSide + " on the other side of the shore";
+        }
+#endif
 
         /// <summary>Roughly how high the ground is (below 0: the sea floor), from the coarse map, between its points; 100 m where it is not made yet.</summary>
         public float Ground(double lat, double lon)

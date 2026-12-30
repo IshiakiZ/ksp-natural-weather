@@ -29,10 +29,13 @@ namespace NaturalWeather
         /// through Keystone, which works out the wind over each as well and finds the storms about each afresh: 3.4 seconds of a
         /// thread for a map of Kerbin, and no clouds until it was made). What is handed back is for one thread.
         /// </summary>
-        public static Func<double, double, WeatherHere> Many(CelestialBody body, double ut)
+        public static Func<double, double, WeatherHere> Many(CelestialBody body, double ut) => Many(body, ut, 0.0, 0.0, 0.0);
+
+        /// <summary>The same with the storms left out within `calm` metres of a place, for whoever draws those as clouds of their own.</summary>
+        public static Func<double, double, WeatherHere> Many(CelestialBody body, double ut, double calmLatitude, double calmLongitude, double calm)
         {
             if (!Keystones) return (latitude, longitude) => CloudStandIn.At(body, latitude, longitude, ut);
-            Func<double, double, WeatherHere> own = Provider.Many(body, ut);
+            Func<double, double, WeatherHere> own = Provider.Many(body, ut, calmLatitude, calmLongitude, calm);
             if (own != null) return own;
             return (latitude, longitude) => Keystone.Weather.At(body, latitude, longitude, ut);
         }

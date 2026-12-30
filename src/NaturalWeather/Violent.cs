@@ -38,6 +38,7 @@ namespace NaturalWeather
         public float Spin;        // +1 anticlockwise seen from above, -1 clockwise
         public bool Water;        // over water: a waterspout
         public float MoveE, MoveN; // how it moves, m/s
+        public float Whirl;       // how fast its cloud is seen to go round (radians a second), the same all its life
     }
 
     /// <summary>
@@ -80,17 +81,19 @@ namespace NaturalWeather
         const double Deg = Math.PI / 180.0;
 
         // the space centre, for the weathers held to be looked at
-        const double CentreLat = -0.0972, CentreLon = -74.5577;
+        const double CentreLat = -0.0972, CentreLon = -74.5577, BurstLat = -0.050, BurstLon = -74.50;
 
         // ---------------------------------------------------------------- downbursts
 
-        public static void Bursts(World w, List<WeatherCell> cells, double ut, List<Burst> into)
+        /// <summary>The downbursts out of these storms now. `aloft`: the wind that leans them (its rain falls that way: Skies.Lies).</summary>
+        public static void Bursts(World w, List<WeatherCell> cells, double ut, Vector2 aloft, List<Burst> into)
         {
             for (int i = 0; i < cells.Count; i++)
             {
                 WeatherCell cell = cells[i];
-                if (cell.Rain < 0.25f && !cell.Thunder) continue;
+                if ((cell.Rain < 0.25f && !cell.Thunder) || cell.Id == HeldId) continue;
                 uint h = (uint)cell.Id;
+                Skies.Lies(cell, aloft, out Vector2 way, out float wide, out float falls);
                 int count = cell.Thunder ? 1 + (int)(Noise.Unit(Noise.Hash(h ^ 0xd0b0u)) * 2.99f) : (Noise.Unit(Noise.Hash(h ^ 0xd0b0u)) < 0.35f ? 1 : 0);
                 for (int k = 0; k < count; k++)
                 {
@@ -99,13 +102,14 @@ namespace NaturalWeather
                     // (two minutes coming down, two or three at its strongest, five dying away, of a storm's fifty-five)
                     float now = Noise.Smooth(mid - 0.07f, mid - 0.02f, cell.Life) * (1f - Noise.Smooth(mid + 0.03f, mid + 0.11f, cell.Life));
                     if (now < 0.02f) continue;
-                    double bearing = 6.2831853 * Noise.Unit(Noise.Hash(hk ^ 0x1u));
-                    double off = cell.Radius * (0.1 + 0.45 * Noise.Unit(Noise.Hash(hk ^ 0x2u)));
+                    // (in the storm's rain, which is what brings the air down: until 2026-12-24 on any side of its middle, most of them out of dry air)
+                    double along = falls + 0.12 * wide * (Noise.Unit(Noise.Hash(hk ^ 0x1u)) - 0.35), across = 0.06 * wide * (Noise.Unit(Noise.Hash(hk ^ 0x2u)) - 0.5);
+                    double offE = along * way.x - across * way.y, offN = along * way.y + across * way.x;
                     float u = Noise.Unit(Noise.Hash(hk ^ 0x3u));
                     into.Add(new Burst
                     {
-                        Lat = cell.Latitude + off * Math.Cos(bearing) / w.Radius / Deg,
-                        Lon = cell.Longitude + off * Math.Sin(bearing) / (w.Radius * Math.Max(0.2, Math.Cos(cell.Latitude * Deg))) / Deg,
+                        Lat = cell.Latitude + offN / w.Radius / Deg,
+                        Lon = cell.Longitude + offE / (w.Radius * Math.Max(0.2, Math.Cos(cell.Latitude * Deg))) / Deg,
                         Radius = 450f + 1300f * Noise.Unit(Noise.Hash(hk ^ 0x4u)),
                         Speed = (11f + 27f * u * u) * (0.5f + 0.5f * cell.Strength) * (cell.Thunder ? 1f : 0.7f) * now,
                         Top = cell.Base,
@@ -117,7 +121,7 @@ namespace NaturalWeather
             {
                 double t = ut % 360.0;
                 float now = Noise.Smooth(20f, 100f, (float)t) * (1f - Noise.Smooth(200f, 340f, (float)t));
-                if (now > 0.02f) into.Add(new Burst { Lat = -0.050, Lon = -74.50, Radius = 900f, Speed = 28f * now * Model.ChosenWeight, Top = 1400f });
+                if (now > 0.02f) into.Add(new Burst { Lat = BurstLat, Lon = BurstLon, Radius = 900f, Speed = 28f * now * Model.ChosenWeight, Top = 1400f });
             }
         }
 
@@ -150,16 +154,15 @@ namespace NaturalWeather
         /// half way up the cloud: 10 to 30 m/s in a thunderstorm, a few in a shower) while it grows and stands, and the sinking
         /// air in its rain, from the cloud's base to near the ground.
         /// </summary>
-        static void CellDrafts(World w, WeatherCell cell, double lat, double lon, double alt, float agl, ref Vector3 v)
+        static void CellDrafts(World w, WeatherCell cell, Vector2 aloft, double lat, double lon, double alt, float agl, ref Vector3 v)
         {
-            double d = Model.Distance(w, lat, lon, cell.Latitude, cell.Longitude);
-            if (d > cell.Radius * 1.2) return;
+            if (Model.Distance(w, lat, lon, cell.Latitude, cell.Longitude) > cell.Radius * 1.6) return;
+            Skies.Lies(cell, aloft, out Vector2 way, out float wide, out float falls);
             uint h = (uint)cell.Id;
             // ---- the rising core
-            double bearing = 6.2831853 * Noise.Unit(Noise.Hash(h ^ 0x0ddba11u)) + Math.PI;     // (away from where its hail falls)
-            double off = cell.Radius * 0.25;
-            double cLat = cell.Latitude + off * Math.Cos(bearing) / w.Radius / Deg;
-            double cLon = cell.Longitude + off * Math.Sin(bearing) / (w.Radius * Math.Max(0.2, Math.Cos(cell.Latitude * Deg))) / Deg;
+            double off = 0.05 * wide * (0.8 + 0.4 * Noise.Unit(Noise.Hash(h ^ 0x0ddba11u))), cosLat = w.Radius * Math.Max(0.2, Math.Cos(cell.Latitude * Deg));     // (over its dry base, away from its rain)
+            double cLat = cell.Latitude - off * way.y / w.Radius / Deg;
+            double cLon = cell.Longitude - off * way.x / cosLat / Deg;
             float core = cell.Radius * 0.22f;
             float dc = (float)Model.Distance(w, lat, lon, cLat, cLon) / core;
             float growing = 1f - Noise.Smooth(0.55f, 0.85f, cell.Life);
@@ -167,7 +170,8 @@ namespace NaturalWeather
             float rel = ((float)alt - (cell.Base - 700f)) / Math.Max(500f, cell.Top - cell.Base + 700f);
             float tall = rel > 0f && rel < 1f ? 4f * rel * (1f - rel) : 0f;
             float up = most * (float)Math.Exp(-dc * dc) * tall;
-            // ---- the sinking air in the rain: under and in the lower cloud, round the storm's middle
+            // ---- the sinking air in the rain: under and in the lower cloud, round where the rain falls
+            double d = Model.Distance(w, lat, lon, cell.Latitude + falls * way.y / w.Radius / Deg, cell.Longitude + falls * way.x / cosLat / Deg);
             float dr = (float)(d / (cell.Radius * 0.4));
             float down = (2f + 9f * cell.Rain) * Noise.Smooth(0.25f, 0.5f, cell.Life) * (float)Math.Exp(-dr * dr) * (1f - Noise.Smooth(cell.Base + 300f, cell.Base + 2500f, (float)alt));
             // (neither goes through the ground)
@@ -176,12 +180,13 @@ namespace NaturalWeather
 
         // ---------------------------------------------------------------- tornadoes and waterspouts
 
-        public static void Twisters(World w, List<WeatherCell> cells, double ut, List<Twister> into)
+        /// <summary>The tornadoes and waterspouts under these storms now. `aloft`: the wind that leans them.</summary>
+        public static void Twisters(World w, List<WeatherCell> cells, double ut, Vector2 aloft, List<Twister> into)
         {
             for (int i = 0; i < cells.Count; i++)
             {
                 WeatherCell cell = cells[i];
-                if (cell.Strength < 0.3f) continue;
+                if (cell.Strength < 0.3f || cell.Id == HeldId) continue;
                 uint h = (uint)cell.Id;
                 bool water = w.Body.ocean && w.Land(cell.Latitude, cell.Longitude) < 0.3f;
                 float chance = cell.Thunder && cell.Strength > 0.6f ? (water ? 0.25f : 0.1f) : !cell.Thunder && water ? 0.12f : 0f;
@@ -192,9 +197,14 @@ namespace NaturalWeather
                 if (x < -1f || x > 1f) continue;
                 float now = Noise.Smooth(-1f, -0.6f, x) * (1f - Noise.Smooth(0.5f, 1f, x));
                 if (now < 0.02f) continue;
-                // (under the storm's flank, wandering a little as it goes)
-                double bearing = 6.2831853 * (Noise.Unit(Noise.Hash(h ^ 0x73u)) + 0.08 * Math.Sin(x * 4.0));
-                double off = cell.Radius * (0.32 + 0.1 * Math.Sin(x * 2.3 + 6.2831853 * Noise.Unit(Noise.Hash(h ^ 0x74u))));
+                // (under the storm's dry base, wandering a little as it goes: on the side its updraught stands on, away from where its rain falls and its anvil trails, and a little to
+                // the side its hemisphere turns it. On any side by chance, most hung in the storm's rain, where nobody sees them; a squall line's rain falls behind it, and its few stand at
+                // its front)
+                Skies.Lies(cell, aloft, out Vector2 way, out float wide, out _);
+                float u1 = Noise.Unit(Noise.Hash(h ^ 0x73u)), u2 = 6.2831853f * Noise.Unit(Noise.Hash(h ^ 0x74u));
+                double along = -wide * (cell.Thunder ? 0.068 + 0.012 * Math.Sin(x * 2.3 + u2) : 0.10 + 0.01 * Math.Sin(x * 2.3 + u2));
+                double across = (cell.Latitude >= 0.0 ? -1.0 : 1.0) * wide * (cell.Thunder ? 0.008 + 0.034 * u1 + 0.006 * Math.Sin(x * 4.0) : 0.03 * (u1 - 0.5) + 0.01 * Math.Sin(x * 4.0));
+                double offE = along * way.x - across * way.y, offN = along * way.y + across * way.x;
                 float u = Noise.Unit(Noise.Hash(h ^ 0x75u)) * (0.6f + 0.4f * cell.Strength);
                 bool storm = cell.Thunder;
                 float speed = !storm ? 18f + 16f * u : water ? 22f + 28f * u * u : 30f + 62f * u * u * u;
@@ -202,30 +212,70 @@ namespace NaturalWeather
                 into.Add(new Twister
                 {
                     Id = (int)(Noise.Hash(h ^ 0x76u) & 0x7fffffff),
-                    Lat = cell.Latitude + off * Math.Cos(bearing) / w.Radius / Deg,
-                    Lon = cell.Longitude + off * Math.Sin(bearing) / (w.Radius * Math.Max(0.2, Math.Cos(cell.Latitude * Deg))) / Deg,
+                    Lat = cell.Latitude + offN / w.Radius / Deg,
+                    Lon = cell.Longitude + offE / (w.Radius * Math.Max(0.2, Math.Cos(cell.Latitude * Deg))) / Deg,
                     Core = coreR, Speed = speed * now, Base = cell.Base,
                     Reach = Noise.Clamp01(now * (0.45f + 0.75f * u)),
                     Spin = storm ? (cell.Latitude >= 0.0 ? 1f : -1f) * (Noise.Unit(Noise.Hash(h ^ 0x77u)) < 0.04f ? -1f : 1f) : (Noise.Unit(Noise.Hash(h ^ 0x77u)) < 0.5f ? 1f : -1f),
-                    Water = water, MoveE = (float)cell.Drift.x, MoveN = (float)cell.Drift.y,
+                    Water = water, MoveE = (float)cell.Drift.x, MoveN = (float)cell.Drift.y, Whirl = water ? 0.7f : 0.45f - 0.25f * Noise.Unit(Noise.Hash(h ^ 0x75u)),
                 });
             }
-            // (held, to be looked at: one that goes round the space centre a kilometre and a half out, coming over the runway's
+            // (held, to be looked at: one that goes round the space centre a little over a kilometre out, coming over the runway's
             // end, and over the sea a waterspout three kilometres off the shore)
             if (Model.Chosen == Model.HeldTornado || Model.Chosen == Model.HeldSpout)
             {
                 bool spout = Model.Chosen == Model.HeldSpout;
-                double a = ut / 420.0 * 6.2831853;
-                double east = spout ? 5200.0 + 500.0 * Math.Cos(a) : 1500.0 * Math.Cos(a), north = spout ? 800.0 * Math.Sin(a) : 1500.0 * Math.Sin(a);
+                HeldGoes(ut, spout, out double east, out double north, out double moveE, out double moveN);
                 into.Add(new Twister
                 {
                     Id = spout ? 2 : 1,
                     Lat = CentreLat + north / w.Radius / Deg, Lon = CentreLon + east / (w.Radius * Math.Cos(CentreLat * Deg)) / Deg,
-                    Core = spout ? 16f : 110f, Speed = (spout ? 30f : 68f) * Model.ChosenWeight, Base = 1100f, Reach = Model.ChosenWeight,
-                    Spin = 1f, Water = spout, MoveE = (float)(-Math.Sin(a) * 22.0 * (spout ? 0.3 : 1.0)), MoveN = (float)(Math.Cos(a) * 22.0 * (spout ? 0.3 : 1.0)),
+                    Core = spout ? 16f : 110f, Speed = (spout ? 30f : 68f) * Model.ChosenWeight, Base = spout ? 900f : 1100f, Reach = Model.ChosenWeight,
+                    Spin = 1f, Water = spout, MoveE = (float)moveE, MoveN = (float)moveN, Whirl = spout ? 0.7f : 0.3f,
                 });
             }
         }
+
+        // where a held tornado or waterspout goes: its place from the space centre, and how it moves (m and m/s, east and north)
+        static void HeldGoes(double ut, bool spout, out double east, out double north, out double moveE, out double moveN)
+        {
+            double a = ut / 420.0 * 6.2831853, turns = 6.2831853 / 420.0, e = spout ? 500.0 : 1300.0, n = spout ? 800.0 : 1300.0;
+            east = (spout ? 5200.0 : 0.0) + e * Math.Cos(a); north = n * Math.Sin(a);
+            moveE = -e * turns * Math.Sin(a); moveN = n * turns * Math.Cos(a);
+        }
+
+        const int HeldId = 0x70ad0;
+        /// <summary>
+        /// The storm that a held tornado, waterspout or downburst comes from (until 2026-12-24 a tornado asked for by name hung from the blue sky). The tornado's stands still beside the space
+        /// centre, which lies under the dry side of its base, its rain and its anvil on the far side, and the tornado goes round there; the downburst's has its hardest rain over the place
+        /// where that comes down; the waterspout's is a shower that goes along with it.
+        /// </summary>
+        static bool Held(World w, double ut, out WeatherCell c)
+        {
+            c = default(WeatherCell);
+            int chosen = Model.Chosen; float now = Model.ChosenWeight;
+            if ((chosen != Model.HeldTornado && chosen != Model.HeldSpout && chosen != Model.HeldBurst) || now < 0.02f) return false;
+            double east, north, moveE = 0.0, moveN = 0.0; float strong = 0.95f, tops = w.Climate.Tops, radius = 9500f, life = 0.5f, rain = 0.9f; Vector3d leans;
+            if (chosen == Model.HeldTornado) { leans = new Vector3d(0.42, 0.9075, 0.0); east = 4200.0 * leans.x; north = 4200.0 * leans.y; }
+            else if (chosen == Model.HeldBurst) { leans = new Vector3d(1.0, 0.0, 0.0); east = (BurstLon - CentreLon) * Deg * w.Radius - 2500.0; north = (BurstLat - CentreLat) * Deg * w.Radius; }
+            else { HeldGoes(ut, true, out east, out north, out moveE, out moveN); north += 1500.0; leans = Vector3d.zero; strong = 0.55f; tops = 5600f; radius = 5000f; rain = 0.45f; }
+            float foot = chosen == Model.HeldSpout ? 900f : 1100f;
+            c = new WeatherCell
+            {
+                Id = HeldId, Latitude = CentreLat + north / w.Radius / Deg, Longitude = CentreLon + east / (w.Radius * Math.Cos(CentreLat * Deg)) / Deg, Radius = radius, Base = foot, Top = Math.Max(tops, foot + 2500f),
+                Life = life, Strength = strong * now, Rain = rain * now * w.Climate.Water, Thunder = chosen != Model.HeldSpout && w.Climate.Lightning > 0f, Drift = new Vector3d(moveE, moveN, 0.0), Leans = leans,
+            };
+            return true;
+        }
+        /// <summary>That storm added to the storms near a place, if one is held.</summary>
+        public static int HeldStorm(World w, double lat, double lon, double radius, double ut, List<WeatherCell> into)
+        {
+            if (!Held(w, ut, out WeatherCell c) || Model.Distance(w, lat, lon, c.Latitude, c.Longitude) > radius + c.Radius) return 0;
+            into.Add(c);
+            return 1;
+        }
+        /// <summary>Whether a place is one that storm stands over, or near it: no storm of the weather's own comes up there.</summary>
+        public static bool HeldThere(World w, double lat, double lon, double ut) => Held(w, ut, out WeatherCell c) && Model.Distance(w, lat, lon, c.Latitude, c.Longitude) < (c.Thunder ? 26000.0 : 14000.0);
 
         /// <summary>
         /// The wind a tornado makes at a place and height: turning round it (fastest at the edge of its core, falling away
@@ -249,6 +299,14 @@ namespace NaturalWeather
             v.z += up;
         }
 
+        /// <summary>A tornado some seconds on from when the weather was worked out (every two seconds: held still between, it went by hops of forty metres).</summary>
+        public static Twister On(World w, Twister t, double seconds)
+        {
+            seconds = Math.Max(-5.0, Math.Min(5.0, seconds));
+            t.Lat += t.MoveN * seconds / w.Radius / Deg; t.Lon += t.MoveE * seconds / (w.Radius * Math.Max(0.2, Math.Cos(t.Lat * Deg))) / Deg;
+            return t;
+        }
+
         /// <summary>The nearest tornado or waterspout to a place among those given, and how far off (m); false if none.</summary>
         public static bool Nearest(World w, List<Twister> all, double lat, double lon, out Twister nearest, out double distance)
         {
@@ -262,12 +320,13 @@ namespace NaturalWeather
         }
 
         /// <summary>What the small violent things add to the wind at a place, exactly there (they are far smaller than the half kilometre the wind is otherwise kept by): east, north, up, m/s.</summary>
-        public static Vector3 Small(World w, Column col, double lat, double lon, double alt, float agl)
+        public static Vector3 Small(World w, Column col, double lat, double lon, double alt, float agl, double ut)
         {
             var v = Vector3.zero;
-            for (int i = 0; i < col.Cells.Count; i++) CellDrafts(w, col.Cells[i], lat, lon, alt, agl, ref v);
+            var aloft = new Vector2(col.AE, col.AN);
+            for (int i = 0; i < col.Cells.Count; i++) CellDrafts(w, col.Cells[i], aloft, lat, lon, alt, agl, ref v);
             for (int i = 0; i < col.Bursts.Count; i++) BurstWind(w, col.Bursts[i], lat, lon, alt, agl, ref v);
-            for (int i = 0; i < col.Twisters.Count; i++) TwisterWind(w, col.Twisters[i], lat, lon, alt, agl, ref v);
+            for (int i = 0; i < col.Twisters.Count; i++) TwisterWind(w, On(w, col.Twisters[i], ut - col.Ut), lat, lon, alt, agl, ref v);
             // (a cyclone's eye wall: air rising at some metres a second through the depth of the storm; sinking gently in the eye)
             List<Cyclone> cyclones = Cyclones(w, col.Ut);
             for (int i = 0; i < cyclones.Count; i++)
@@ -587,7 +646,7 @@ namespace NaturalWeather
                         // as it died away (the clouds' second review of 2026-10-27))
                         Top = q.Base + 1500f + q.Peak * ends * (0.7f + 0.3f * Noise.Unit(Noise.Hash(own ^ 0x1u))) * Math.Max(0f, w.Climate.Tops - q.Base - 1500f), Life = life, Strength = strength,
                         Rain = Noise.Clamp01((float)Math.Pow(strength, 1.1) * w.Climate.Water), Thunder = strength > 0.3f && w.Climate.Lightning > 0f,
-                        Drift = new Vector3d(q.MoveE, q.MoveN, 0.0),
+                        Drift = new Vector3d(q.MoveE, q.MoveN, 0.0), Leans = speed > 1f ? new Vector3d(-q.MoveE / speed, -q.MoveN / speed, 0.0) : Vector3d.zero,
                     });
                     found++;
                 }

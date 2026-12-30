@@ -88,6 +88,12 @@ namespace NaturalWeather
             var mn = motes.noise; mn.strength = 1.6f; mn.frequency = 0.25f;
         }
 
+        /// <summary>A system's particles taken away, its children's with them (the splashes).</summary>
+        internal static void Empty(ParticleSystem ps)
+        {
+            if (ps != null && ps.particleCount > 0) ps.Clear(true);
+        }
+
         ParticleSystem Make(string name, Material mat, bool streaks, out ParticleSystemRenderer drawn)
         {
             var go = new GameObject(name);
@@ -212,10 +218,16 @@ namespace NaturalWeather
 #if DEV
             heardBy = this;
 #endif
+            // (Blackrack's rain held off too while the camera looks at a set of a mod's own: see HisRainIndoors)
+            HisRainIndoors.Keep(Keystone.Weather.Indoors);
             if (follower == null) return;
             Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
             CelestialBody body = FlightGlobals.currentMainBody;
-            bool wanted = cam != null && body != null && body.atmosphere && Weather.On && Weather.Rain && Model.Allowed(body) && !MapView.MapIsEnabled;
+            bool wanted = cam != null && body != null && body.atmosphere && Weather.On && Weather.Rain && Model.Allowed(body) && !MapView.MapIsEnabled && !Keystone.Weather.Indoors;
+            // (in a set of a mod's own the drops already falling are taken away at once: they are the world's, not the set's. Left
+            // to fall out, as when the weather clears, they hung frozen across the white studio, 2026-11-23, still drawn by the
+            // studio's camera but no longer moved on)
+            if (Keystone.Weather.Indoors) { Empty(drops); Empty(flakes); Empty(motes); }
             float rain = 0f, snow = 0f, dust = 0f, pellets = 0f, glaze = 0f;
             Vector3 wind = Vector3.zero, down = Vector3.down;
             Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
@@ -536,7 +548,7 @@ namespace NaturalWeather
         {
             if (Hush.Paused) return;     // (docs/sound-rules.md, B1: nothing started or changed while the game is paused)
             float want = 0f, speed = 0f;
-            if (ship != null && cam != null && ship.mainBody != null && ship.mainBody.atmosphere && !ship.LandedOrSplashed && Weather.On && !MapView.MapIsEnabled
+            if (ship != null && cam != null && ship.mainBody != null && ship.mainBody.atmosphere && !ship.LandedOrSplashed && Weather.On && !MapView.MapIsEnabled && !Keystone.Weather.Indoors
                 && (ship.CoMD - (Vector3d)cam.transform.position).sqrMagnitude < 300.0 * 300.0)
             {
                 float q = (float)ship.dynamicPressurekPa;
@@ -756,6 +768,27 @@ namespace NaturalWeather
         static string seenText = "";
         /// <summary>(For the development build: the light the drops and flakes were last lit with, and what they were given.)</summary>
         public static string Seen() => seenText;
+        /// <summary>(For the development build, 2026-11-23: every particle system in the scene with particles alive, where it hangs,
+        /// how many, whether it is still fed and drawn; and whether the camera is held to be indoors. For finding what drew streaks of
+        /// rain in a set of Photo Studio's.)</summary>
+        public static string Systems()
+        {
+            var say = new System.Text.StringBuilder("indoors " + Keystone.Weather.Indoors + ";");
+            int n = 0;
+            foreach (ParticleSystem ps in FindObjectsOfType<ParticleSystem>())
+            {
+                if (ps == null || ps.particleCount == 0) continue;
+                if (++n > 30) { say.Append(" ..."); break; }
+                Transform t = ps.transform;
+                string path = t.name;
+                for (Transform up = t.parent; up != null; up = up.parent) path = up.name + "/" + path;
+                var r = ps.GetComponent<ParticleSystemRenderer>();
+                say.Append(' ').Append(path).Append(": ").Append(ps.particleCount).Append(" alive, fed ").Append(ps.emission.rateOverTime.constant.ToString("F0"))
+                   .Append(", ").Append(ps.main.simulationSpace).Append(r == null ? ", no renderer" : (r.enabled ? ", drawn" : ", not drawn") + " with "
+                   + (r.sharedMaterial != null ? r.sharedMaterial.name : "nothing") + " on layer " + ps.gameObject.layer).Append(';');
+            }
+            return say.ToString();
+        }
         static bool old;
         Material oldDropMat;
         /// <summary>(For the development build: the drops and flakes lit as in 0.1.0, and back: for pictures of before and after.)</summary>

@@ -6,6 +6,7 @@ Shader "NaturalWeather/CloudsKeep"
         _CloudNow ("CloudNow", 2D) = "" {}
         _CloudNowD ("CloudNowD", 2D) = "" {}
         _CloudHist ("CloudHist", 2D) = "" {}
+        _CloudHistD ("CloudHistD", 2D) = "" {}
     }
     SubShader
     {
@@ -31,6 +32,7 @@ Shader "NaturalWeather/CloudsKeep"
             #define hlslcc_mtx4x4unity_MatrixV transpose(UNITY_MATRIX_V)
             #define SampleLod(S, uv, lod) S.SampleLevel(sampler##S, uv, lod)
             #define SampleFlat(S, uv) S.SampleLevel(sampler##S, uv, 0.0)
+            #define SampleMipped(S, uv) S.Sample(sampler##S, uv)
             #define SampleGradient(S, uv, dx, dy) S.SampleGrad(sampler##S, uv, dx, dy)
             #define Mod(x, y) ((x) - (y) * floor((x) / (y)))
             #define GreaterThan(a, b) ((a) > (b))
@@ -68,12 +70,26 @@ Shader "NaturalWeather/CloudsKeep"
             float4 _CloudFixedY;
             float4 _CloudFixedZ;
             float4 _CloudPrevAt;     // xyz: where the camera is from where it was last frame (m, the planet's axes); w: 1 if last frame's picture can be used
+            float4 _CloudTwistAt;     // a tornado, which goes its own way: xyz: its foot from the camera (m, the planet's axes); w: how high its cloud's base is over that (m; 0: there is none)
+            float4 _CloudTwistUp;     // xyz: straight up there; w: how its middle line is bent just now (radians: skies.glsl, inTwist)
+            float4 _CloudTwistWas;     // xyz: from a place beside it now, from this camera, to that place last frame, from last frame's; w: how far round it has gone since (radians)
+            float4 _CloudTwistLean;     // xyz: the way it leans; w: its core's radius (m)
+            float4 _CloudCoreAt;     // a cyclone's core, which goes round its eye while the frames are taken together: xyz: its middle from the camera (m, the planet's axes); w: how far it reaches (m; 0: there is none)
+            float4 _CloudCoreWent;     // xyz: straight up there (the planet's axes), times how far round it has gone since last frame (radians, counted the way the sun goes backwards: from east to north)
             float4 _CloudPrevRight;     // the near camera's: last frame's camera, in the planet's axes: right over the tangent of half the width of view; the far camera's: what last frame's kept picture was held to, as _CloudHeldRight; w (near): how much of this frame is taken (0 to 1)
             float4 _CloudPrevUp;     // up over the tangent of half the height of view
             float4 _CloudPrevAhead;     // the way it looked
             float4 _CloudJitter;     // xy: how far this frame's lines of sight were moved off the middles of the walk's pixels (in widths and heights of the picture); z: 1 if what is kept from frame to frame has more dots than the walk's picture
             float4 _CloudKeep;     // (the far camera's: see where its pixels are kept) x: how many of its own lines a kept pixel holds at most, read at the middle of last frame's pixel; y: read half a pixel or more between them; z: how many lines the walk's lines round it, spread, count for where nothing kept can be used; w: how far past what this frame's lines round a pixel saw what is kept may stand, in shares of their spread. Nought: the near camera's, taken together as until 2026-10-26
-            float4 _CloudForm;     // z: (development builds) the trial (Clouds.Try2): 23, what is kept read by Catmull and Rom's curve; 26, how many lines each kept pixel holds, shown as grey
+            float4 _CloudForm;     // z: (development builds) the trial (Clouds.Try2): 23, what is kept read by Catmull and Rom's curve; 26, how many lines each kept pixel holds, shown as grey; 28, what is kept not lit anew by a flash (as until 2026-11-22); 29, lit anew only within the least and most of the lines round it (as first written)
+            float4 _CloudCam;     // xyz: the camera, from the planet's centre (m, the scene's axes)
+            float4 _CloudFlashA;     // (as clouds.glsl's) xyz: a flash of lightning, from the camera (m, the scene's axes); w: its brightness (0: none)
+            float4 _CloudFlashB;
+            float4 _CloudFlashTint;     // rgb: the flash's colour; w: how far its light spreads in cloud (m)
+            float4 _CloudFlashDown;     // x, y: how far flash A's and B's channel runs on below its place, to the ground (m; 0: a flash within cloud)
+            float4 _CloudFlashWasA;     // the two flashes as they were last frame, from this frame's camera (Clouds.cs)
+            float4 _CloudFlashWasB;
+            float4 _CloudFlashWas;     // x, y: how far last frame's channels ran on below their places; z: how far last frame's light spread in cloud
             float4 _CloudHeld;     // (the far camera's) xy: the screen's kept size (pixels); z: kept pixels a dot of the walk is each way; w: 0 to keep, 1 to keep on a frame what is kept is held anew, 2 to lay it on the screen's grid
             float4 _CloudHeldRight;     // what is kept is held to (the planet's axes): right over the tangent of half its width of view
             float4 _CloudHeldUp;     // up over the tangent of half its height of view
@@ -85,6 +101,7 @@ Shader "NaturalWeather/CloudsKeep"
             Texture2D _CloudNowD; SamplerState sampler_CloudNowD;     // and: r, how far off (km); g, how much the shadow from above takes from the land's light; b, a: (the far camera's) where in its dot the line went (shares of the dot)
             Texture2D _CloudHist; SamplerState sampler_CloudHist;     // the clouds as taken together up to last frame
             Texture2D _CloudHistD; SamplerState sampler_CloudHistD;     // and: r, how far off (km); g, as _CloudNowD's; b, (the far camera's) how many of its own lines each pixel holds
+            Texture2D _CameraDepthTexture; SamplerState sampler_CameraDepthTexture;     // (the far camera's) what the camera has drawn, how far off (_CloudRight.w: 1 if it can be used; _CloudAhead.w: 1 if depths run backwards)
 
             struct v2f
             {
@@ -112,6 +129,10 @@ Shader "NaturalWeather/CloudsKeep"
             // clouds.glsl until 2026-10-26, moved here as it was: the walk's program is the largest the card is given, and on Direct3D it is
             // compiled without the compiler's optimising (tools/unityshaders/windows.py, HEAVY), which this go paid for with it; and the
             // walk wants the samplers this go held.
+            // Since 2026-12-24 this text makes two programs: the older clouds', and (SKIES) the skies' grown beforehand (skies.glsl), whose walk says where
+            // in its dot a line went in one number (_CloudNowD's b) and, in a, where on it the cloud begins and ends (skies.glsl, at the walk's end), which
+            // is kept with the distance as the last line through a pixel had it.
+            static const bool SKIES = false;
 
             // What was kept, read between its pixels by Keys's curve (a = -0.5 is Catmull and Rom's, as until 2026-10-26; -0.6 a little
             // sharper: in the lab (2026-10-26), turning aslant, the lumps 3 to 6 pixels across kept 0.51 of themselves against 0.44; -0.75
@@ -143,6 +164,28 @@ Shader "NaturalWeather/CloudsKeep"
                 return TexelFetch(_CloudHistD, clamp(((int2)(floor(at * size))), ((int2)(0)), ((int2)(size)) - 1), 0);
             }
 
+            // A flash of lightning's light at a place (from the planet's centre, the scene's axes), as a share of its brightness: as clouds.glsl's
+            // walk lights the cloud with it (its flashNear, the same).
+            float flashNear(float3 p, float3 at, float down, float spread)
+            {
+                float3 f = p - at;
+                if (down > 0.0)
+                {
+                    float3 up = at / max(length(at), 1.0);
+                    f -= up * clamp(dot(f, up), -down, 0.0);
+                }
+                return 1.0 / (1.0 + dot(f, f) / (spread * spread));
+            }
+
+            // And the two flashes' together (a, b: each from the camera, w its brightness; down, each channel's run below its place).
+            float flashesAt(float3 p, float4 a, float4 b, float2 down, float spread)
+            {
+                float sum = 0.0;
+                if (a.w > 0.0) sum += a.w * flashNear(p, _CloudCam.xyz + a.xyz, down.x, spread);
+                if (b.w > 0.0) sum += b.w * flashNear(p, _CloudCam.xyz + b.xyz, down.y, spread);
+                return sum;
+            }
+
             float4 toYCoCg(float4 c) { return float4(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b, c.a); }
             float4 fromYCoCg(float4 y) { return float4(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z, y.w); }
 
@@ -164,7 +207,36 @@ Shader "NaturalWeather/CloudsKeep"
             // walk writes where in its dot each line went (b and a of its distance; clouds.glsl, lookIn).
             float2 lineAt(int2 cell, float div, float4 dg)
             {
-                return (((float2)(cell)) + dg.ba) * div;
+                return (((float2)(cell)) + (SKIES ? (float2(floor(dg.b / 45.0), Mod(dg.b, 45.0)) + 0.5) / 45.0 : dg.ba)) * div;
+            }
+
+            // How far ahead of the camera (m) what it has drawn stands at a place on the screen (0 to 1 each way, as the walk's own places): 1e9
+            // where nothing is drawn there, or where the depth picture is not to be had.
+            float stopAt(float2 at)
+            {
+                if (_CloudRight.w < 0.5) return 1e9;
+                int2 full = TextureSize(_CameraDepthTexture, 0);
+                float z = TexelFetch(_CameraDepthTexture, clamp(((int2)(floor(at * ((float2)(full))))), ((int2)(0)), full - 1), 0).r;
+                bool nothing = _CloudAhead.w > 0.5 ? z <= 0.000001 : z >= 0.999999;
+                return nothing ? 1e9 : 1.0 / (_ZBufferParams.z * z + _ZBufferParams.w);
+            }
+
+            // A place now (from the camera, the planet's axes), from last frame's camera: where the cloud there was last frame. The wind's carrying is in
+            // _CloudPrevAt; in a cyclone's core the towers of the wall go round the eye besides, tens of metres in the frames a pixel waits for its own line: without
+            // that each line laid them a pixel or two beside the last, and heads near the camera were striped and stepped at their edges (2026-12-24)
+            float3 cameFrom(float3 v)
+            {
+                float3 was = v + _CloudPrevAt.xyz;
+                if (_CloudCoreAt.w > 0.0) { float3 r = v - _CloudCoreAt.xyz, k = cross(_CloudCoreWent.xyz, r); if (dot(k, k) < _CloudCoreAt.w * _CloudCoreAt.w * dot(_CloudCoreWent.xyz, _CloudCoreWent.xyz)) was -= k; }
+                if (_CloudTwistAt.w > 0.0)
+                {
+                    // (what is seen of a funnel is its near side, and that goes round with it: round its own middle line, which leans and bends, and the faster the nearer to it, as its pattern goes there)
+                    float3 r = v - _CloudTwistAt.xyz, across = cross(_CloudTwistUp.xyz, _CloudTwistLean.xyz); float tall = _CloudTwistAt.w, core = _CloudTwistLean.w, z = dot(r, _CloudTwistUp.xyz), up = clamp(z / tall, 0.0, 1.0);
+                    r -= z * _CloudTwistUp.xyz + _CloudTwistLean.xyz * (0.24 * tall * up * up) + across * (0.05 * tall * (sin(up * 4.0 + _CloudTwistUp.w) - sin(_CloudTwistUp.w)));
+                    float out_ = length(r);
+                    if (out_ < 4.0 * core + 0.25 * tall && z > -50.0 && z < 1.05 * tall) was = v + _CloudTwistWas.xyz - cross(_CloudTwistUp.xyz, r) * (_CloudTwistWas.w * (0.55 + 0.66 * clamp(core / max(out_, 1.0), 0.1, 2.2)));
+                }
+                return was;
             }
 
             struct both
@@ -191,7 +263,7 @@ Shader "NaturalWeather/CloudsKeep"
                     result = float4(max(c.rgb, ((float3)(0.0))), clamp(c.a, 0.0, 1.0));
                     // (how far off, from the nearest kept pixel: a cloud's distance and the sky's nought are not mixed)
                     float4 nearest = keptNearest(at, ((float2)(TextureSize(_CloudHist, 0))));
-                    result1 = float4(nearest.r, SampleLod(_CloudHistD, at, 0.0).g, 0.0, 1.0);
+                    result1 = float4(nearest.r, SampleLod(_CloudHistD, at, 0.0).g, SKIES ? nearest.a : 0.0, 1.0);
                     // (development builds, trial 26: how many of its own lines each kept pixel holds, as grey, white at the most it may. Shown
                     // here and not kept: written into what is kept, as at first, the grey was next frame's kept colour, held to the lines'
                     // colours, far from it, and the count was cut by the very clip it was there to show.)
@@ -243,7 +315,7 @@ Shader "NaturalWeather/CloudsKeep"
                     {
                         // Where this pixel's cloud was in last frame's picture.
                         float far = nowD > 0.0 ? nowD : 30000.0;
-                        float3 v = d * far + _CloudPrevAt.xyz;
+                        float3 v = cameFrom(d * far);
                         float ahead = dot(v, _CloudPrevAhead.xyz);
                         if (ahead > 1.0)
                         {
@@ -310,22 +382,44 @@ Shader "NaturalWeather/CloudsKeep"
                 // out, at the picture's scale; nought in a turn, where how far off a cloud is does not change where it was)
                 float parallax = length(_CloudPrevAt.xyz - d * dot(d, _CloudPrevAt.xyz)) * heldSize.y * 0.5 * length(_CloudPrevUp.xyz);
 
-                // The nearest cloud this frame's lines close round this pixel saw (Karis's nearest of the neighbours: a cloud's soft edge is
-                // carried with the cloud, not with the sky beside it).
-                float near = 0.0;
+                // (This frame's lines round this pixel that stopped at something much nearer than what this pixel sees are left out of all it takes
+                // from them below: the nearest cloud, the box what was kept is held in, and the lines spread. A craft before the clouds stops the
+                // lines through it at its skin, and they hold none of the cloud behind it; what is kept is held to the sky, and as the camera goes
+                // round the craft its outline moves across it: the kept pixels it has just left held its "no cloud" until their own line came,
+                // up to sixteen frames on, and the box did not take it away, for the lines through the craft beside them, "no cloud" too, were in
+                // the box. A band of sky a few pixels wide along the craft's trailing edge, cut into the clouds behind it, in steps of the walk's
+                // dots: the owner's "invisible thing that cuts out the background clouds" round the rocket at an anvil's top (2026-11-04, TODO
+                // item 19), filmed 2026-11-10 with the camera going round the rocket at 7.5 degrees a second: some 600 pixels of blue on the
+                // anvil's white beside the rocket, none with the camera held still. The mend of 2026-11-04 in the laying on (cloudsover.glsl)
+                // weighs the four kept pixels nearest each pixel, and the kept picture is the screen's own size on Direct3D: it could not reach
+                // a band four to sixteen pixels wide. Where every line round is so stopped, all are taken, as before. Development builds' trial
+                // 27: none left out, as before.)
+                float hereStop = seen && _CloudForm.z != 27.0 ? stopAt(onScreen.xy) : 0.0;
+                int blocked = 0, open = 0;
+                float near = 0.0, nearAll = 0.0, nearEnds = 0.0, nearAllEnds = 0.0;
                 { [loop] for (int j = -1; j <= 1; j++)
                     { [loop] for (int i = -1; i <= 1; i++)
                     {
                         int2 at = clamp(cell0 + int2(i, j), ((int2)(0)), lowSize - 1);
                         float4 dg = TexelFetch(_CloudNowD, at, 0);
-                        float2 off = lineAt(at, div, dg) - mid;
+                        float2 went = lineAt(at, div, dg);
+                        float2 off = went - mid;
                         float dist = dg.r * 1000.0;
-                        if (dist > 0.0 && max(abs(off.x), abs(off.y)) < 0.5 * div + 1.0) near = near > 0.0 ? min(near, dist) : dist;
+                        bool stopped = hereStop > 0.0 && stopAt(went / _CloudHeld.xy) < hereStop * 0.7 - 20.0;
+                        if (stopped) blocked |= 1 << ((j + 1) * 3 + i + 1);
+                        else open++;
+                        // (Karis's nearest of the neighbours: a cloud's soft edge is carried with the cloud, not with the sky beside it)
+                        if (dist > 0.0 && max(abs(off.x), abs(off.y)) < 0.5 * div + 1.0)
+                        {
+                            if (nearAll <= 0.0 || dist < nearAll) { nearAll = dist; nearAllEnds = dg.a; }
+                            if (!stopped && (near <= 0.0 || dist < near)) { near = dist; nearEnds = dg.a; }
+                        }
                     } } }
+                if (open == 0) { blocked = 0; near = nearAll; nearEnds = nearAllEnds; }
 
                 // What was kept, carried here.
                 float4 held = float4(0.0, 0.0, 0.0, 1.0);
-                float heldD = 0.0, heldG = 0.0, heldN = 0.0, between = 0.0;
+                float heldD = 0.0, heldEnds = 0.0, heldG = 0.0, heldN = 0.0, between = 0.0;
                 if (kept)
                 {
                     // Where this pixel's cloud was in last frame's kept picture: first as far off as the nearest cloud round it (the sky as
@@ -334,13 +428,13 @@ Shader "NaturalWeather/CloudsKeep"
                     // distance read at the kept pixel nearest, never between pixels: read between them, as until 2026-10-26, a heap's edge had
                     // a distance halfway to nothing, and was carried as if far off.)
                     float guess = near > 0.0 ? near : 30000.0;
-                    float3 was = inPicture(d * guess + _CloudPrevAt.xyz, _CloudPrevRight.xyz, _CloudPrevUp.xyz, _CloudPrevAhead.xyz);
+                    float3 was = inPicture(cameFrom(d * guess), _CloudPrevRight.xyz, _CloudPrevUp.xyz, _CloudPrevAhead.xyz);
                     float4 there = was.z > 1.0 ? keptNearest(was.xy, heldSize) : ((float4)(0.0));
                     float thereD = there.r > 0.0 ? max(there.r * 1000.0 - dot(d, _CloudPrevAt.xyz), 1.0) : 30000.0;
                     float miss = abs(1.0 / guess - 1.0 / thereD) * parallax;
                     if (miss > 1.0)
                     {
-                        float3 was2 = inPicture(d * thereD + _CloudPrevAt.xyz, _CloudPrevRight.xyz, _CloudPrevUp.xyz, _CloudPrevAhead.xyz);
+                        float3 was2 = inPicture(cameFrom(d * thereD), _CloudPrevRight.xyz, _CloudPrevUp.xyz, _CloudPrevAhead.xyz);
                         float4 there2 = was2.z > 1.0 ? keptNearest(was2.xy, heldSize) : ((float4)(0.0));
                         float thereD2 = there2.r > 0.0 ? max(there2.r * 1000.0 - dot(d, _CloudPrevAt.xyz), 1.0) : 30000.0;
                         float miss2 = abs(1.0 / thereD - 1.0 / thereD2) * parallax;
@@ -353,6 +447,7 @@ Shader "NaturalWeather/CloudsKeep"
                         held = float4(max(held.rgb, ((float3)(0.0))), clamp(held.a, 0.0, 1.0));
                         heldG = SampleLod(_CloudHistD, was.xy, 0.0).g;
                         heldD = there.r > 0.0 ? thereD : 0.0;
+                        heldEnds = there.a;
                         heldN = there.b * fits;
                         // (how far between last frame's pixels it was read)
                         float2 q = was.xy * heldSize - 0.5;
@@ -366,10 +461,14 @@ Shader "NaturalWeather/CloudsKeep"
                 // place the camera's move would change by no more than a pixel and a half from what was kept here (Bauer 2019).
                 bool hit = false;
                 float4 own = float4(0.0, 0.0, 0.0, 1.0), spread = ((float4)(0.0));
-                float ownD = 0.0, ownG = 0.0, ownOff = 0.5, spreadG = 0.0, spreadW = 0.0, wide = 0.6 * div;
+                float ownD = 0.0, ownEnds = 0.0, ownG = 0.0, ownOff = 0.5, spreadG = 0.0, spreadW = 0.0, wide = 0.6 * div;
                 float heldNear = 1.0 / (heldD > 0.0 ? heldD : 30000.0);
                 float4 lo = ((float4)(1e9)), hi = ((float4)(-1e9)), mean = ((float4)(0.0));
                 float gLo = 1e9, gHi = -1e9, count = 0.0;
+                // (and, of those lines with cloud enough on them, the least and most light for their cloud: colour over how much they hide;
+                // and that light of them all spread, each by how near it went and how much it hides)
+                float3 uLo = ((float3)(1e9)), uHi = ((float3)(-1e9)), uSum = ((float3)(0.0));
+                float uN = 0.0, uW = 0.0, dLo = 1e9, dHi = 0.0, dSum = 0.0, dW = 0.0;      // (and how far off their cloud is: the least, the most, and the mean of it)
                 { [loop] for (int j = -1; j <= 1; j++)
                     { [loop] for (int i = -1; i <= 1; i++)
                     {
@@ -378,7 +477,9 @@ Shader "NaturalWeather/CloudsKeep"
                         float4 dg = TexelFetch(_CloudNowD, at, 0);
                         float2 off = lineAt(at, div, dg) - mid;
                         float dist = dg.r * 1000.0;
-                        if (seen && max(abs(off.x), abs(off.y)) < ownOff) { hit = true; ownOff = max(abs(off.x), abs(off.y)); own = c; ownD = dist; ownG = dg.g; }
+                        if (seen && max(abs(off.x), abs(off.y)) < ownOff) { hit = true; ownOff = max(abs(off.x), abs(off.y)); own = c; ownD = dist; ownEnds = dg.a; ownG = dg.g; }
+                        // (a line stopped at something much nearer than what this pixel sees: its own line taken still, nothing else of it)
+                        if (((blocked >> ((j + 1) * 3 + i + 1)) & 1) != 0) continue;
                         float w = exp(-dot(off, off) / (2.0 * wide * wide));
                         spread += c * w; spreadG += dg.g * w; spreadW += w;
                         if (abs(1.0 / (dist > 0.0 ? dist : 30000.0) - heldNear) * parallax <= 1.5)
@@ -386,6 +487,10 @@ Shader "NaturalWeather/CloudsKeep"
                             float4 yc = toYCoCg(c);
                             lo = min(lo, yc); hi = max(hi, yc); mean += yc;
                             gLo = min(gLo, dg.g); gHi = max(gHi, dg.g); count += 1.0;
+                            float hides = 1.0 - c.a;
+                            if (hides > 0.15) { float3 u = max(c.rgb, ((float3)(0.0))) / hides; uLo = min(uLo, u); uHi = max(uHi, u); uN += 1.0; }
+                            uSum += max(c.rgb, ((float3)(0.0))) * w; uW += max(hides, 0.0) * w;
+                            if (dist > 0.0 && hides > 0.01) { dLo = min(dLo, dist); dHi = max(dHi, dist); dSum += dist * hides * w; dW += hides * w; }
                         }
                     } } }
                 spread /= max(spreadW, 1e-5); spreadG /= max(spreadW, 1e-5);
@@ -404,8 +509,46 @@ Shader "NaturalWeather/CloudsKeep"
                     if (count < 0.5) heldN = 0.0;
                     else
                     {
+                        // (A flash of lightning (2026-11-22): what was kept is lit anew where the flash's light at its cloud has changed since
+                        // last frame by much of what it holds. A kept pixel's own line comes once in sixteen frames, and between them it is moved
+                        // only as far as the box of this frame's lines round it. Where a heap stands against the sky that box runs from the
+                        // sky's dark to the lit cloud's bright, and a kept pixel of the heap's edge, still as dark as the night before the
+                        // flash, sat inside it and stayed so: in every flash the lit heap stood in a dark rim of its own edge, in steps of the
+                        // walk's dots, with grains in it where a pixel's own line had come (the film ltn22/n_far of 2026-11-22, frames 45 to 50:
+                        // the grains a sixteenth more of the rim each frame; and 2026-11-13's page1/n_far, beside Scatterer, EVE and TUFX). So
+                        // there its light for its cloud (its colour over how much it hides) is taken anew from this frame's lines round it: as
+                        // much of the way to their light spread as the change is of what it holds, and never outside the least and most of
+                        // those with cloud on them. How much it hides is left as kept: that is the fine edge. (Held only within that least and
+                        // most, as first written, each pixel of a heap just lit took the dimmest of its dot's nine lines: the black rim went,
+                        // but the heap's outline was lit in steps of the walk's dots (rim22in/n_far_t29 of 2026-11-22, beside Scatterer, EVE
+                        // and TUFX): development builds' trial 29.) Only where the change is a twentieth or more of what the place holds, so
+                        // that a still sky between flashes, and the day, keep their finest lumps (the box below widens for them).
+                        // Development builds' trial 28: not, as until then.)
+                        float hidesH = 1.0 - held.a, atD = heldD > 0.0 ? heldD : near;
+                        bool first = _CloudForm.z == 29.0;
+                        if ((first ? uN > 0.5 : uW > 0.005) && hidesH > 0.02 && atD > 0.0 && _CloudForm.z != 28.0 && (_CloudFlashA.w + _CloudFlashB.w + _CloudFlashWasA.w + _CloudFlashWasB.w) > 0.0)
+                        {
+                            float3 place = _CloudCam.xyz + (d.x * _CloudFixedX.xyz + d.y * _CloudFixedY.xyz + d.z * _CloudFixedZ.xyz) * atD;
+                            float now = flashesAt(place, _CloudFlashA, _CloudFlashB, _CloudFlashDown.xy, max(_CloudFlashTint.w, 1.0));
+                            float was = flashesAt(place, _CloudFlashWasA, _CloudFlashWasB, _CloudFlashWas.xy, max(_CloudFlashWas.z, 1.0));
+                            float3 lum = float3(0.2126, 0.7152, 0.0722);
+                            float3 u = held.rgb / hidesH;
+                            float change = abs(now - was) * dot(_CloudFlashTint.rgb, lum);
+                            float g = smoothstep(0.05, 0.25, change / (change + dot(u, lum) + 1e-6));
+                            float3 uS = uSum / max(uW, 1e-5);
+                            // (no line round it with much cloud on it, as in a heap's thinnest wisps: their light spread alone, so that those
+                            // are lit anew too. The black grains in such wisps through a flash's first frames beside Scatterer, EVE and TUFX
+                            // (rim22in/n_far and rim22taa/n_far of 2026-11-22, frames 45 to 50) are not of this: they are Scatterer's temporal
+                            // antialiasing, which keeps a history of its own; with it off they went (rim22taa/n_far_notaa), and without
+                            // Scatterer there were none (rim22out/n_far).)
+                            float3 lo3 = uN > 0.5 ? uLo : uS, hi3 = uN > 0.5 ? uHi : uS;
+                            float toS = first ? 0.0 : g;
+                            held.rgb = lerp(held.rgb, clamp(u, lerp(lo3, uS, toS), lerp(hi3, uS, toS)) * hidesH, g);
+                        }
                         mean /= count;
-                        float4 widen = (hi - lo) * _CloudKeep.w + float4(((float3)(0.03 * max(mean.x, 0.0) + 0.0005)), 0.01);
+                        // (How much shows through is held the closer the less of it does: under an overcast that lets nothing through, one part in a hundred of a
+                        // bright sky behind it is a tenth of what is seen.)
+                        float4 widen = (hi - lo) * _CloudKeep.w + float4(((float3)(0.03 * max(mean.x, 0.0) + 0.0005)), min(0.01, 0.2 * max(mean.a, 0.0)));
                         lo -= widen; hi += widen;
                         float4 e = toYCoCg(held) - mean;
                         float4 room = lerp(mean - lo, hi - mean, step(0.0, e));
@@ -415,6 +558,14 @@ Shader "NaturalWeather/CloudsKeep"
                         held = fromYCoCg(mean + e * s);
                         held = float4(max(held.rgb, ((float3)(0.0))), clamp(held.a, 0.0, 1.0));
                         heldG = clamp(heldG, gLo - 0.02, gHi + 0.02);
+                        // (And how far off it is, with its light: a pixel whose lines had stopped at the rocket before the camera moved held no cloud and no
+                        // distance. Its light was put right by the box at once, but it was a cloud at nought metres still, so none of the rain's mist lay before it: the
+                        // rocket's pale ghost stood in the overcast over the hangar for seconds: 2026-12-25.)
+                        if (dW > 1e-5)
+                        {
+                            if (heldD <= 0.0) { heldD = dSum / dW; heldEnds = nearEnds; }
+                            else heldD = clamp(heldD, 0.7 * dLo, 1.4 * dHi);
+                        }
                         // (and trusted the less, the further it had to be moved: a cloud that has changed is taken up the sooner)
                         heldN *= lerp(0.6, 1.0, smoothstep(0.3, 0.8, s));
                     }
@@ -432,10 +583,11 @@ Shader "NaturalWeather/CloudsKeep"
                 // nought, and a cloud gone leaves none behind; until 2026-10-26 a distance once kept stayed where the cloud had gone)
                 float coverH = (1.0 - held.a) * (1.0 - take), coverF = (1.0 - fresh.a) * take;
                 float outD = coverH + coverF > 1e-4 ? (heldD * coverH + freshD * coverF) / (coverH + coverF) : 0.0;
+                float outEnds = fromOwn && ownD > 0.0 ? ownEnds : heldN > 0.0 && heldD > 0.0 ? heldEnds : nearEnds;
                 float outN = newN;
                 if (!(outC.a >= 0.0) || (asint(outC.r + outC.g + outC.b + outC.a) & 0x7F800000) == 0x7F800000) { outC = float4(0.0, 0.0, 0.0, 1.0); outN = 0.0; }
                 result = outC;
-                result1 = float4(outD / 1000.0, outG, outN, 1.0);
+                result1 = float4(outD / 1000.0, outG, outN, SKIES ? outEnds : 1.0);
                 return Both(result, result1);
             }
             ENDCG

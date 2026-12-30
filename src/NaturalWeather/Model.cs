@@ -14,6 +14,7 @@ namespace NaturalWeather
         public float Land;           // 0 sea, 1 land
         public float SunUp;          // the sine of how high the sun stands
         public double Hour;          // degrees from noon (afternoon positive)
+        public float Wander;         // and how much further on, or less far, the day's warming is there (degrees)
         public float Dawn;           // 0 to 1 about sunrise
         public float T0;             // the temperature at the ground, kelvin
         public float Ground;         // roughly how high the ground is, m (0 at sea)
@@ -102,7 +103,7 @@ namespace NaturalWeather
         public static Func<CelestialBody, bool> Allowed = b => true;
 
         // (new kinds go on the end: a saved setting is the number of its place in this list)
-        public static readonly string[] Choices = { "As it comes", "Clear", "Fair", "Cloudy", "Overcast", "Rain", "Storm", "Fog", "Snow", "Windy", "Dust storm", "Freezing rain", "Ice pellets", "Hailstorm",
+        public static readonly string[] Choices = { "Auto", "Clear", "Fair", "Cloudy", "Overcast", "Rain", "Storm", "Fog", "Snow", "Windy", "Dust storm", "Freezing rain", "Ice pellets", "Hailstorm",
                                                     "Downburst", "Tornado", "Waterspout", "Hurricane", "Squall line" };
         // (the violent ones, held: each is put where it can be looked at from the space centre, on Kerbin; see Violent)
         public const int HeldBurst = 14, HeldTornado = 15, HeldSpout = 16, HeldCyclone = 17, HeldSquall = 18;
@@ -223,7 +224,10 @@ namespace NaturalWeather
             b.Land = w.Land(lat, lon);
             b.SunUp = w.SunUp(lat, lon, ut, out b.Hour);
             // The sun's warming lags it: the air rises most in the middle of the afternoon.
-            float lag = (float)Math.Cos((b.Hour - 38.0) * Deg);
+            // (How far on the day is in what it does to the air is not the same all along a meridian: one stretch of ground warms sooner than the
+            // next, by up to an hour. By the hour alone one kind of sky gave way to the other in a straight line from pole to pole, plain to see from orbit: 2026-12-29)
+            b.Wander = 40f * Pattern(w, lat, lon, 0.0, 200000.0, 271u, 0f, 3, 0f);
+            float lag = (float)Math.Cos((b.Hour + b.Wander - 38.0) * Deg);
             float heat = lag > 0f ? lag * lag * Noise.Smooth(-0.05f, 0.3f, b.SunUp + 0.1f) : 0f;
             float latFactor = (float)Math.Sqrt(Math.Max(0.0, Math.Cos(lat * Deg)));
             b.Inst = Noise.Clamp01(heat * (0.3f + 0.7f * b.Land) * latFactor * c.Cumulus + 0.12f * (1f - b.Land) * (1f - heat));
@@ -463,14 +467,14 @@ namespace NaturalWeather
                             if (!Born(w, ix + a, iy + bb, iz + cc, seed, since, cycle, rr, out uint h, out float through, out double cLat, out double cLon, out float cDrift)) continue;
                             // how far from the place
                             double dist = Distance(w, lat, lon, cLat, cLon);
-                            if (dist > radius + 9000.0) continue;
+                            if (dist > radius + 9000.0 || Violent.HeldThere(w, cLat, cLon, ut)) continue;
                             if (!Grown(w, h, through, cLat, cLon, cDrift, ut, out WeatherCell cell)) continue;
                             if (dist > radius + cell.Radius) continue;
                             into.Add(cell);
                             found++;
                         }
             }
-            found += Violent.SquallCells(w, lat, lon, radius, ut, into);
+            found += Violent.SquallCells(w, lat, lon, radius, ut, into) + Violent.HeldStorm(w, lat, lon, radius, ut, into);
             return found + HeldCells(w, lat, lon, radius, ut, into);
         }
 
@@ -493,13 +497,13 @@ namespace NaturalWeather
                     for (int bb = -reach; bb <= reach; bb++)
                         for (int cc = -reach; cc <= reach; cc++)
                         {
-                            if (!Born(w, a, bb, cc, seed, since, cycle, rr, out uint h, out float through, out double cLat, out double cLon, out float cDrift)) continue;
+                            if (!Born(w, a, bb, cc, seed, since, cycle, rr, out uint h, out float through, out double cLat, out double cLon, out float cDrift) || Violent.HeldThere(w, cLat, cLon, ut)) continue;
                             if (!Grown(w, h, through, cLat, cLon, cDrift, ut, out WeatherCell cell)) continue;
                             into.Add(cell);
                             found++;
                         }
             }
-            found += Violent.SquallCells(w, 0.0, 0.0, Math.PI * w.Radius, ut, into);
+            found += Violent.SquallCells(w, 0.0, 0.0, Math.PI * w.Radius, ut, into) + Violent.HeldStorm(w, 0.0, 0.0, Math.PI * w.Radius, ut, into);
             return found + HeldCells(w, 0.0, 0.0, Math.PI * w.Radius, ut, into);
         }
 
@@ -589,6 +593,8 @@ namespace NaturalWeather
             readonly List<WeatherCell> near = new List<WeatherCell>();
             /// <summary>How many storms and showers the world has at this moment (-1: not counted, the world is too large).</summary>
             public readonly int Storms = -1;
+            /// <summary>Within so many metres of a place the storms are left out: they are drawn there as clouds of their own.</summary>
+            public double CalmLatitude, CalmLongitude, Calm;
 
             public Atlas(World world, double moment)
             {
@@ -642,6 +648,7 @@ namespace NaturalWeather
             {
                 Base b = Sample(w, lat, lon, ut);
                 near.Clear();
+                if (Calm > 0.0 && Distance(w, lat, lon, CalmLatitude, CalmLongitude) < Calm) return Build(w, lat, lon, ut, ref b, near);
                 if (squares == null) { if (Storms != 0) Cells(w, lat, lon, 25000.0, ut, near); }
                 else if (Storms > 0)
                 {
@@ -688,7 +695,7 @@ namespace NaturalWeather
         /// and small stones that fall a long way through warm air melt before they land (rain with a cold splash).
         /// Worked out from the storm's own number, like everything else of it: the same for everyone, every time.
         /// </summary>
-        public static float Hail(World w, WeatherCell cell, Base b, double lat, double lon, out float size)
+        public static float Hail(World w, WeatherCell cell, Base b, double lat, double lon, out float size, Vector2 aloft = default(Vector2))
         {
             size = 0f;
             if (!cell.Thunder || w.Climate.Water <= 0f) return 0f;
@@ -705,8 +712,16 @@ namespace NaturalWeather
             // (its shaft: a third of the way out from the storm's middle, in a direction of its own, as wide as a fifth to a third of the storm)
             double bearing = 6.2831853 * Noise.Unit(Noise.Hash(h ^ 0x0ddba11u));
             double off = cell.Radius * 0.3;
-            double sLat = cell.Latitude + off * Math.Cos(bearing) / w.Radius / Deg;
-            double sLon = cell.Longitude + off * Math.Sin(bearing) / (w.Radius * Math.Max(0.2, Math.Cos(cell.Latitude * Deg))) / Deg;
+            double offE = off * Math.Sin(bearing), offN = off * Math.Cos(bearing);
+            // (where the wind aloft is known, in the storm's hardest rain, on the side of its updraught)
+            if (aloft != Vector2.zero)
+            {
+                Skies.Lies(cell, aloft, out Vector2 way, out float wide, out float falls);
+                double along = falls + 0.03 * wide * (Math.Cos(bearing) - 0.6), across = 0.025 * wide * Math.Sin(bearing);
+                offE = along * way.x - across * way.y; offN = along * way.y + across * way.x;
+            }
+            double sLat = cell.Latitude + offN / w.Radius / Deg;
+            double sLon = cell.Longitude + offE / (w.Radius * Math.Max(0.2, Math.Cos(cell.Latitude * Deg))) / Deg;
             float shaft = cell.Radius * (0.2f + 0.13f * Noise.Unit(Noise.Hash(h ^ 0x5ca1eu)));
             float inside = 1f - (float)(Distance(w, lat, lon, sLat, sLon) / shaft);
             if (inside <= 0f) return 0f;
@@ -871,7 +886,7 @@ namespace NaturalWeather
             var l = new CloudLayer();
             Climate c = w.Climate;
             if (b.Usual <= 0.001f || c.Water <= 0f || c.Wet < 0.5f) return l;      // (worlds whose air holds no water to speak of: none)
-            float a = (float)Math.Abs(lat), hour = (float)b.Hour;
+            float a = (float)Math.Abs(lat), hour = (float)b.Hour + b.Wander;
             float sea = 1f - b.Land;
             // ---- the sea's
             // (Decks of stratocumulus lie over the cool sea off the west coasts in the subtropics (off Peru and Chile, south-west Africa,
@@ -964,10 +979,11 @@ namespace NaturalWeather
             // (in patches with edges, not a thin dapple everywhere: seen from far off, cloud spread thinly over the whole world was a
             // planet of grey fleece, where Earth's is gathered into systems with the blue sea between them. Some 12 % of the sky, not
             // the observers' 18 %, while the shader draws its elements as small shaded puffs: a sky full of them reads as tiny)
-            return Noise.Smooth(0.1f, 0.35f, field + 0.8f * (b.M - 0.42f)) * 0.75f * b.Usual * b.Aloft;
+            return Noise.Smooth(0.14f, 0.42f, field + 0.6f * (b.M - 0.42f)) * 0.62f * b.Usual * b.Aloft;
         }
 
-        public static WeatherHere Build(World w, double lat, double lon, double ut, ref Base b, List<WeatherCell> cells)
+        /// <summary>(`aloft`: the wind up there, where it is known: the storms' rain then falls where the storms drawn have it, not alike on all sides of them.)</summary>
+        public static WeatherHere Build(World w, double lat, double lon, double ut, ref Base b, List<WeatherCell> cells, Vector2 aloft = default(Vector2))
         {
             Climate c = w.Climate;
             var here = new WeatherHere();
@@ -1008,31 +1024,56 @@ namespace NaturalWeather
             }
             // ---- (the new cover) a broken sky's heaps gathered into clumps, and the clumps into fields, with clear sky between
             if (!OldCover && (here.Low.Kind == CloudKind.Cumulus || here.Low.Kind == CloudKind.Stratocumulus) && here.Low.Cover < 0.85f)
-                here.Low.Cover = Math.Min(0.95f, here.Low.Cover * Clumps(w, lat, lon, ut, b.DriftE));
+            {
+                float share = Clumps(w, lat, lon, ut, b.DriftE);
+                here.Low.Cover = Math.Min(0.95f, here.Low.Cover * share);
+                // (a sky the player has asked for by name is that sky wherever they are: a held Fair, or a held Cloudy, stood empty over
+                // the pad where the pad happened to lie between two fields, 2026-12-24)
+                float held = Chosen == 2 || Chosen == 3 ? ChosenWeight : 0f;
+                if (held > 0f)
+                {
+                    float some = share / (1f + share), wanted = Chosen == 2 ? 0.22f + 0.12f * some : 0.50f + 0.20f * some;
+                    here.Low.Cover += (wanted - here.Low.Cover) * held;
+                }
+                // (and under held storms the sky storms stand in: heaps by the score, some of them towering; not a deck of pads)
+                if (StormsHeld && ChosenWeight > 0.5f && b.Inst > 0.6f)
+                {
+                    float some = share / (1f + share);
+                    here.Low.Kind = CloudKind.Cumulus; here.Low.Cover = 0.26f + 0.20f * some;
+                    here.Low.Base = b.Ground + CumulusBase(b); here.Low.Top = here.Low.Base + 1100f + 2300f * some * some; here.Low.Water = 0.4f;
+                }
+            }
             here.Low.Cover *= c.Low;
             if (here.Low.Cover < 0.01f) { here.Low.Kind = CloudKind.None; here.Low.Cover = 0f; }
             // ---- the middle and high layers
-            float mid = Noise.Smooth(0.5f, 0.76f, b.M) * 0.9f;
+            // (where the air is unstable enough to tower there is no sheet to speak of: it would have to be stable for one)
+            // (and only in air on its way to being wet right through. From half damp air on there were heaps, a field of cloudlets over them and ice over that nearly everywhere, and the sky
+            // was never of one piece: real ones seldom have more than two at once, and wide clear air between: the owner's word of 2026-12-25, beside another's clouds)
+            float mid = Noise.Smooth(0.56f, 0.80f, b.M) * 0.9f * (1f - 0.55f * Noise.Smooth(0.6f, 0.95f, b.Inst) * (1f - b.Cyc));
             here.Middle.Kind = mid > 0.55f ? CloudKind.Altostratus : CloudKind.Altocumulus;
             here.Middle.Cover = mid;
-            here.Middle.Base = Math.Max(b.Ground + 1800f, 3000f * tops);
-            here.Middle.Top = here.Middle.Base + 1200f + 1800f * wet;
             here.Middle.Water = 0.3f * wet;
+            // (less of it where the low sky is well filled already; and in a held cloudy sky, whose clouds are the low ones, a bank here and there)
+            float dapple = Dapple(w, lat, lon, ut, ref b) * (1f - 0.6f * Noise.Smooth(0.25f, 0.6f, here.Low.Cover)) * (Chosen == 3 ? 1f - 0.5f * ChosenWeight : 1f);
+            // (higher in the tropics, where the whole of the weather stands higher: some 5 km over the equator, 2.6 km from 35 degrees; the damp
+            // air's own at three. Where there is as much of the one as of the other the one's height goes over into the other's: it stepped
+            // by almost two kilometres from one dot of the clouds' map to the next until 2026-12-25)
+            float damp = Math.Max(b.Ground + 1800f, 3000f * tops), dappled = Math.Max(b.Ground + 2000f, (2600f + 2200f * Noise.Bump((float)Math.Abs(lat), 0f, 35f)) * tops);
+            here.Middle.Base = damp + (dappled - damp) * Noise.Smooth(-0.15f, 0.15f, dapple - mid);
+            here.Middle.Top = here.Middle.Base + 1200f + 1800f * wet;
             if (mid < 0.01f) { here.Middle.Kind = CloudKind.None; here.Middle.Cover = 0f; }
-            float dapple = Dapple(w, lat, lon, ut, ref b);
             if (dapple > here.Middle.Cover)
             {
-                // (higher in the tropics, where the whole of the weather stands higher: some 5 km over the equator, 2.6 km from 35 degrees)
                 // (where it is thick and the air damp, the grey sheet of altostratus: a wet system's coming)
-                bool sheetAloft = dapple > 0.6f && b.M > 0.68f;
+                bool sheetAloft = dapple > 0.45f && b.M > 0.68f;
                 here.Middle.Kind = sheetAloft ? CloudKind.Altostratus : CloudKind.Altocumulus; here.Middle.Cover = dapple;
-                here.Middle.Base = Math.Max(b.Ground + 2000f, (2600f + 2200f * Noise.Bump((float)Math.Abs(lat), 0f, 35f)) * tops);
                 here.Middle.Top = here.Middle.Base + (sheetAloft ? 900f + 1200f * wet : 300f + 500f * dapple); here.Middle.Water = sheetAloft ? 0.2f : 0.1f;
             }
-            float cirrus = Noise.Smooth(0.4f, 0.62f, b.M) * 0.55f + 0.3f * Noise.Clamp01(Drifting(w, lat, lon, ut, 120000.0, 2.0 * 3600.0, 31u, 2, b.DriftE * 2f, 1.5f * Warp) * 1.5f - 0.2f);
+            // (over wet systems, and else in fields of its own with clear blue between: from middling damp air on it lay over half the world, a third of a veil and more over every place, and no sky was blue)
+            float cirrus = Noise.Smooth(0.55f, 0.85f, b.M) * 0.55f + 0.5f * Noise.Clamp01(Drifting(w, lat, lon, ut, 120000.0, 2.0 * 3600.0, 31u, 2, b.DriftE * 2f, 1.5f * Warp) * 1.6f - 0.25f);
             // (more over land, 22 % of its sky against 12 % of the sea's (the observers' table), and over the equator's rain belt,
             // where the storms' anvils spread into it)
-            cirrus += (0.14f * b.Land + 0.15f * Noise.Bump((float)Math.Abs(lat), 0f, 14f)) * b.Usual * Noise.Smooth(0.15f, 0.45f, b.M);
+            cirrus += (0.04f * b.Land + 0.06f * Noise.Bump((float)Math.Abs(lat), 0f, 14f)) * b.Usual * Noise.Smooth(0.15f, 0.45f, b.M);
             here.Middle.Cover *= c.Middle;
             if (here.Middle.Cover < 0.01f) { here.Middle.Kind = CloudKind.None; here.Middle.Cover = 0f; }
             cirrus *= c.High;
@@ -1095,11 +1136,18 @@ namespace NaturalWeather
             foreach (WeatherCell cell in cells)
             {
                 double d = Distance(w, lat, lon, cell.Latitude, cell.Longitude);
-                float falls = Hail(w, cell, b, lat, lon, out float stones);
+                float falls = Hail(w, cell, b, lat, lon, out float stones, aloft);
                 if (falls > hail) { hail = falls; hailSize = stones; }
                 float inside = Noise.Clamp01(1f - (float)(d / cell.Radius));
                 float core = inside * inside;
-                rain = Math.Max(rain, cell.Rain * Noise.Smooth(0f, 0.6f, core));
+                float under = -1f;
+                if (aloft != Vector2.zero)
+                {
+                    double away = lon - cell.Longitude;
+                    if (away > 180.0) away -= 360.0; else if (away < -180.0) away += 360.0;
+                    under = Skies.RainUnder(cell, away * Deg * w.Radius * Math.Max(0.05, Math.Cos(cell.Latitude * Deg)), (lat - cell.Latitude) * Deg * w.Radius, aloft);
+                }
+                rain = Math.Max(rain, under >= 0f ? under : cell.Rain * Noise.Smooth(0f, 0.6f, core));
                 if (inside > 0f)
                 {
                     float cover = Noise.Smooth(0f, 0.25f, inside) * cell.Strength;
@@ -1216,8 +1264,6 @@ namespace NaturalWeather
             var col = new Column { W = w, Lat = lat, Lon = lon, Ut = ut };
             Base b = Sample(w, lat, lon, ut);
             Cells(w, lat, lon, 25000.0, ut, col.Cells);
-            Violent.Bursts(w, col.Cells, ut, col.Bursts);
-            Violent.Twisters(w, col.Cells, ut, col.Twisters);
             Climate c = w.Climate;
             float a = (float)Math.Abs(lat);
 
@@ -1347,6 +1393,10 @@ namespace NaturalWeather
             // (and without what the storms and squalls blow out from under them near the ground: the wind that carries a storm's
             // anvil is the large-scale one up there, not the camera's side of the nearest storm's gust front)
             col.AE = col.JE + (qe - ue) * aloft * scale; col.AN = col.JN + (qn - un) * aloft * scale;
+            // (what comes down out of the storms and hangs from them, where they are seen to have it: by the way that wind leans them)
+            var leans = new Vector2(col.AE, col.AN);
+            Violent.Bursts(w, col.Cells, ut, leans, col.Bursts);
+            Violent.Twisters(w, col.Cells, ut, leans, col.Twisters);
             col.JetH = c.JetHeight;
             // (and now and then a thin layer aloft where the wind turns and strengthens sharply: what scrubs real launches for shear)
             float layer = Noise.Smooth(0.72f, 0.95f, 0.5f + Drifting(w, lat, lon, ut, 700000.0, 6.0 * 3600.0, 59u, 2, b.DriftE));
@@ -1363,7 +1413,7 @@ namespace NaturalWeather
             col.SigGround = (0.1f * w20 * rough + 0.9f * b.Inst * b.Land * day + 0.1f) * GustStrength;
             if (city) col.SigGround += (citySigma * GustStrength - col.SigGround) * cityWeight;
             col.SigStorm = sigStorm * GustStrength;
-            col.Here = Build(w, lat, lon, ut, ref b, col.Cells);
+            col.Here = Build(w, lat, lon, ut, ref b, col.Cells, leans);
             col.Here.Wind = new Vector3d(col.UE, col.UN, 0.0);
             col.LowBase = col.Here.Low.Cover > 0.05f ? col.Here.Low.Base : 1e9f;
             col.LowTop = col.Here.Low.Cover > 0.05f ? col.Here.Low.Top : -1e9f;

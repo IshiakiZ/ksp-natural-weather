@@ -58,6 +58,18 @@ uniform vec4 _CloudFlashA;   // xyz: a flash of lightning, from the camera (m, t
 uniform vec4 _CloudFlashB;
 uniform vec4 _CloudFlashTint; // rgb: the flash's colour; w: how far its light spreads in cloud (m)
 uniform vec4 _CloudFlashDown; // x, y: how far flash A's and B's channel runs on below its place, to the ground (m; 0: a flash within cloud); z: how far a stroke's light spreads in rain (m); w: how bright rain shows in it, against cloud
+uniform vec4 _CloudFlashShade; // how a flash's light is shaded by the cloud between a place and the flash (2026-11-23): x, a stroke's strength; y, how much of the cloud counted tells; z, the share of a stroke's light gone on nearly straight; w, the strength of a flash's within cloud. 0 in x: unshaded, by the distance alone, as until then (the numbers are Clouds.cs's FlashShade)
+uniform vec4 _CloudFlashLook; // which way a heap's surface faces a stroke, for its light (2026-11-23, the morning after): x, the share taken from its lumps over the second look, 90 m on (above nothing, a flash within cloud takes that look too, for this alone); y, the share from its lumps over the first look, the rest from the heap without its lumps; z, the light a surface turned side on or away gets, against 1.3 facing the stroke; w, the light a surface turned away from a flash within cloud gets, against 1.3 facing it (the numbers are Clouds.cs's FlashLook; 0 0.25 0.3 0.3: as the night before)
+uniform vec4 _CloudLobes;    // a cloud's underside (2026-11-23, the afternoon; Clouds.cs, Underside): x, how far each of a heap's lobes' undersides is rounded up towards its edge and into the crease beside it, a share of what the lumps over it stand out by (0: level, as until then); y, how far a pad's underside is rounded up into its edge, a share of the pads' depth, and as far in under it (0: level out to its edge, as until then); z, how much of that rounding the cloud without its lumps takes, which says which way its surface faces a flash; w, as x for a pad's lumps (0: level, as until then)
+uniform vec4 _CloudBase;     // a low cloud's base and a storm's towers (2026-11-24, the night; Clouds.cs, BaseLook), each nought as until then: x, how far a low heap's, bank's or pad's base is mottled through its lower part by its lumps' own pattern, as the middle sky's pads are (that share of its density taken away where the pattern says so); y, how far a storm's towers' lumps go over to a heap's (their two smaller sizes two thirds and two fifths of the largest, not a half and a quarter; the largest a third of the great tower's half-width, not a quarter); z, how much prouder a storm's towers' small lumps stand (that share more); w, how deep the mottling reaches up from the base (m; nought: 160)
+uniform vec4 _CloudBlotch;   // a low cloud's base's mottle (2026-11-24, the small hours; Clouds.cs, Blotch), each nought as until then: x, how many of the noise's smaller copies on its pattern is read (nought: as the lumps' own reading; 2: four times coarser, so that its cells' creases are broad soft valleys and not cuts); y and z, the range of the pattern taken from none of the base's density to all of it (both nought: 0.42 to 0.6, the middle sky's wisps'); w, how much of the pattern is the noise's own Perlin, the cells it was swelled by taken back out (soft billows, no creases: 1 all of it, and the range by nought 0.38 to 0.62), and not the cells' layers (2026-11-24, 07:0x)
+uniform vec4 _CloudTower;    // a storm's towers' shape (2026-11-24, the small hours; Clouds.cs, TowerLook), nought as until then: x, how far a storm's and a cyclone's towers go over from eggs (widest three tenths of the way up, undercut below that) to a towering heap's shape (heapsBuild's: widest a seventh of the way up, nearly upright from the base); y, how much of a layer's heaps' towering (the weather's kind, deep cumulus) is taken back, 1 none towering (2026-11-24, 10:0x: to learn whether day 1's smooth white eggs and pointed fins, fin8_d1_0 and eggs2x.jpg, are its 3 km deep layer's towering heaps; nought as until then); z, how much of the smoothing of a towering heap's lumps over some kilometres is taken back (formOneNear's proud: where the air has stopped rising its lumps stood out by 0.45 of their full, and a towering heap's top, round already, was smooth there; 2026-11-24, 10:2x, the eggs' second suspect; nought as until then)
+uniform vec4 _CloudFarTop;   // the far field's heaps' tops (2026-11-24, before dawn; Clouds.cs, FarTop), each nought as until then: x, how far a heap's top drawn by the far field (from where a pixel of the walk's picture is 45 m wide, some 9 km off at a quarter of the picture, and from above) goes over from a point to a dome; y, how far in from its edge a far heap reaches its full height (m, by the far field's own reckoning of its edge, farRim, which is about half the distance seen; nought: 200), level from there on; z, how much lower a far heap's top may be than the layer's depth it uses, by a pattern a kilometre or two across (a share of that depth); w, how high the domed top is, a share of that depth (nought: all of it; as built a far heap came to about half of it at its point, its edge's shoulder never levelled off)
+uniform vec4 _CloudWisps;    // the middle sky's cloudlets' wisps and holes (2026-11-24, 07:1x; Clouds.cs, WispsLook), each nought as until then: x, how much of their pattern is the noise's own Perlin, the cells it was swelled by taken back out, and not the cells' layers (soft round holes and margins: thin cloudlets cut along the cells' creases were the angular flakes of a band of altocumulus, fin8_d5_0, beside photographs of soft puffs); y and z, the range of the pattern from none of the cloudlet's density to all of it (both nought: 0.42 to 0.6, and by x 0.38 to 0.62); w, how far each cloudlet is drawn no further out than a round puff in its cell (padsColumn), not its cell's own outline drawn in by the crack (2026-11-24, 09:5x)
+uniform vec4 _CloudCirrus;   // the high cloud's ice (2026-11-24, 07:3x; Clouds.cs, CirrusLook), each nought as until then: x, how much its wisps are combed into strands (the noise's own Perlin read four times finer across the wind and drawn out thirty-three times along it: real cirrus is fibres and hooks with the sky between, where at a little cover the cells' tips are smooth white blobs a kilometre or two across, likeliest the smooth eggs over the storm in tr2411's pictures); y, how thick its ice is (nought: as built, 1); z, how much of its pattern is the noise's Perlin and not the cells' layers; w, unused
+uniform vec4 _CloudSmall;    // a sky little covered (2026-11-23, the night; Clouds.cs, Small), each nought as until then: x, how much narrower the middle sky's widest crack between its cloudlets is, a share of a cell (0.42 of one until then); y, how much less the small noise pushes cloud out of a shape (a share of it); z, how many times a bank's own depth its lumps may stand out by at most (nought: no bound); w, how much less far out the large lumps stand (a share of a fifth of a lump)
+uniform vec4 _CloudPadsEdge; // and the flakes at a raft's edge (2026-11-24, 17:4x; Clouds.cs, PadsEdge), each nought as until then: x, how far in from an edge of the pads' join with no pad joined across it (a raft's ragged edge, a hole in it) a pad's base keeps its own rise by chance where joined, m (evened out down by _CloudPads.w further in); y, how much a growing pad keeps its rise by chance as it grows (by padsStrength's ramp; 1: all of it until it is whole), as a going pad's is kept as it goes
+uniform vec4 _CloudPads;     // the low layer's pads joined underneath where its raft is closed (2026-11-24, the night; Clouds.cs, Deck): x, how high from the layer's base, a share of the pads' depth (nought: not joined, as until then); y, z: the cover over which they come to be joined, from y, wholly by z; w, how much of each pad's rise of its base by chance is kept where they are, the rest evened out down to the layer's base (1: all kept, as until then; a going pad's is kept whole, and as it goes its rise by chance too, 2026-11-24, 15:0x), and from 1 to 2 how far it is evened out up to the highest such rise instead (2: all of it, 30 m, so that no pad's base is lower than its own; 2026-11-24, 10:2x)
 uniform vec4 _CloudHoleA;    // xyz: a heap made as smoke is made (Heaps.cs), the middle of its base from the camera (m, the scene's axes); w: how far round it the noise's own heaps are cleared (m; 0: none)
 uniform vec4 _CloudHoleB;
 uniform vec4 _CloudHoleC;
@@ -714,9 +726,13 @@ float heapsLumps(float inside, vec3 at, float pixel, float size)
 
 // An egg standing on a level: how many metres inside it a place is (outside: less than nothing). `out_`: how far the place
 // is from the egg's upright, level; `up`: how far above the level it stands on; R: its half-width; H: its height.
+// (By _CloudTower.x a towering heap's shape instead, as heapsBuild makes a heap that towers: widest a seventh of the way up
+// and nearly upright from its base, where an egg is widest three tenths of the way up and undercut below that. The towers of
+// a storm are the last built as eggs; a towering heap was one until 2026-10-20 (the owner: "why do the bottoms of the clouds
+// look like eggs?").)
 float eggAt(float out_, float up, float R, float H)
 {
-    vec2 pos = vec2(out_, up - 0.3 * H), axes = max(vec2(R, 0.7 * H), vec2(1.0));
+    vec2 pos = vec2(out_, up - mix(0.3, 0.15, _CloudTower.x) * H), axes = max(vec2(R, mix(0.7, 0.85, _CloudTower.x) * H), vec2(1.0));
     float k0 = length(pos / axes), k1 = length(pos / (axes * axes));
     return k0 * (1.0 - k0) / max(k1, 1e-6);
 }
@@ -866,18 +882,30 @@ float padsFray = 0.0;          // how much softer a cloudlet's margin is here, f
 // sky either side of a cell's edge; used: how deep the layer is (m); corner: how wide the rounding of a cell's corners is
 // (cells; nothing: the cell's edge as the soft second-nearest point, see padsColumn). How many metres inside the pillow
 // the place is (outside: less than nothing), and given out as heapsRound gives.
+// (How much of a pad a cell has now, by its numbers in _CloudCells: nothing in an empty cell; grown from nothing over the
+// first eighth of its life and going over its last three tenths, as padsColumn has it. For the pads joined underneath.)
+float padsStrong(vec4 its, float when, float share)
+{
+    float turn = its.r + when, born = floor(turn), life = (turn - born) * 2.0 - 1.0;
+    float going = clamp((life - 0.7) / 0.3, 0.0, 1.0);
+    going *= going * (3.0 - 2.0 * going);
+    return fract(its.g + born * (633.0 / 1024.0)) >= share ? 0.0 : clamp((life + 1.0) * 4.0, 0.0, 1.0) * (1.0 - going);
+}
+
 // (A cell for a place over the ground, the same at every height (the map of the heaps holds it for the low layer): how
 // far inside its pillow's edge the place is (metres; outside: less than nothing), the pillow's reach through it (m;
 // nothing: an empty cell), how thick it is (m), and how far through its life; `liftOut`: how high its base stands
-// there, over the layer's.)
-vec4 padsColumn(vec2 uv, vec2 tilt, float C, int per, float when, float share, float crack, float used, float corner, out float liftOut)
+// there, over the layer's; `joinOut`, where `joining`: how far inside the edge of the cloud the cells round it make
+// together at the foot of the layer (m; see padsJoined).)
+vec4 padsColumn(vec2 uv, vec2 tilt, float C, int per, float when, float share, float crack, float used, float corner, bool joining, out float liftOut, out float joinOut)
 {
     float round_ = 23.0 * float(per);
     // (the nearest two by distance over weight, their weights, and the true distance to the nearest, in cells; and each of the
-    // nine's distance over weight and weight, for the edge taken from the lines where another comes as near)
+    // nine's distance over weight and weight, for the edge taken from the lines where another comes as near, and how much of a
+    // pad it has, for the join)
     vec2 home = floor(uv);
     float f1 = 1e5, f2 = 1e5, w1 = 1.0, w2 = 1.0, r1 = 0.0, all = 0.0;
-    float fs[9], ws[9];
+    float fs[9], ws[9], ps[9];
     int n1 = 0;
     vec4 its1 = vec4(0.0);
     for (int k = 0; k < 9; k++)
@@ -890,7 +918,7 @@ vec4 padsColumn(vec2 uv, vec2 tilt, float C, int per, float when, float share, f
         // (each point with a weight of its own, its distances divided by it: the cells then of more sizes still, and their
         // edges arcs, not the straight lines of plain Voronoi cells)
         float r = sqrt(dot(d, d) + t * t), w = 0.75 + 0.5 * fract(its.g * 3.7 + its.b * 1.3), f = r / w;
-        fs[k] = f; ws[k] = w;
+        fs[k] = f; ws[k] = w; ps[k] = joining ? padsStrong(its, when, share) : 0.0;
         if (f < f1) { f2 = f1; w2 = w1; f1 = f; w1 = w; r1 = r; its1 = its; n1 = k; } else if (f < f2) { f2 = f; w2 = w; }
         all += exp(-f * 3.5);
     }
@@ -913,6 +941,19 @@ vec4 padsColumn(vec2 uv, vec2 tilt, float C, int per, float when, float share, f
             if (k != n1) lines += exp(-((fs[k] - f1) / (1.0 / w1 + 1.0 / ws[k])) / corner);
         edge = max(-corner * log(max(lines, 1e-30)), 0.0) * C;
     }
+    // (Joined underneath (padsJoined): each line where another cell comes as near taken as the edge is, softly over `corner`, but
+    // pushed out where both cells have a pad, by a corner's width for every halving of what the weaker of the two lacks of a whole
+    // one, until with both whole it is no edge at all. Both sides of a line then go by the same, and the cloud is on both sides of
+    // it or on neither: never a wall where one cell's ends and the next's has not begun, as there would be by each cell's own pad
+    // alone (a growing or going pad is drawn in towards its middle). No further in than three fifths of a cell, all the nine tell.)
+    joinOut = -6e4;
+    for (int once = joining && corner > 0.0 ? 0 : 1; once < 1; once++)
+    {
+        float lines = 0.0, p1 = padsStrong(its1, when, share);
+        for (int k = 0; k < 9; k++)
+            if (k != n1) lines += (1.0 - min(p1, ps[k])) * exp(-((fs[k] - f1) / (1.0 / w1 + 1.0 / ws[k])) / corner);
+        joinOut = min(max(-corner * log(max(lines, 1e-30)), 0.0), 0.6) * C - crack;
+    }
     float turn = its1.r + when, born = floor(turn), life = (turn - born) * 2.0 - 1.0;
     float rank = fract(its1.g + born * (633.0 / 1024.0));
     liftOut = 0.0;
@@ -923,8 +964,26 @@ vec4 padsColumn(vec2 uv, vec2 tilt, float C, int per, float when, float share, f
     float strong = clamp((life + 1.0) * 4.0, 0.0, 1.0) * (1.0 - going);
     // (How far inside the pillow's edge, over the ground: to the crack (each cell's crack its own, from two thirds of the
     // day's to half as wide again), the pillow drawn in towards its middle while it grows and goes.)
-    float across = r1 * C + edge;
-    float e = edge - crack * (0.65 + 0.85 * fract(its1.a * 7.1 + its1.g * 2.9)) - (1.0 - mix(0.35, 1.0, strong)) * across;
+    float across = r1 * C + edge, crackHere = crack * (0.65 + 0.85 * fract(its1.a * 7.1 + its1.g * 2.9));
+    float e = edge - crackHere - (1.0 - mix(0.35, 1.0, strong)) * across;
+    // (The middle sky's (it gives no `corner`), by _CloudWisps.w (2026-11-24, 09:5x): each cloudlet no further out than a round
+    // puff about its cell's point, as wide as a cell is on the whole (0.45 of one from its point, by its weight), drawn in by the
+    // crack and grown as the pillow is; where little of the sky is covered (the crack nearly half a cell) 1.05 times that, and
+    // where most is 1.5 times, only a cell's sharpest corners cut off; never further out than the cell's own outline. (Not as wide
+    // as the cell is where it is narrowest: the point's nearest neighbours are not all among the nine looked at, which are the
+    // place's, and the puff would have changed its size across the grid's lines, a straight cut.) Drawn in by the crack
+    // alone, a cloudlet of a sky little covered was its cell's outline made smaller: a kite or a diamond with straight sides
+    // and sharp corners, and a sky of altocumulus a spray of them (wisp2411_d1 at four times, the same with the wisps from the
+    // noise's Perlin (_CloudWisps.x), so they are not the wisps' doing), where the photographs' cloudlets at the ragged edge
+    // of a sheet are round puffs (photographs of altocumulus).)
+    for (int once = corner <= 0.0 && _CloudWisps.w > 0.0 ? 0 : 1; once < 1; once++)
+    {
+        float little = clamp((crack / max(C, 1.0) - 0.05) / 0.3, 0.0, 1.0);
+        float puff = max(mix(0.35, 1.0, strong) * 0.45 * w1 * C - crackHere, 0.0) * mix(1.5, 1.05, little);
+        float rounded = clamp(_CloudWisps.w, 0.0, 1.0);
+        e = mix(e, min(e, puff - r1 * C), rounded);
+        across = mix(across, min(across, puff), rounded);
+    }
     // (Its top: thickest over the middle of the cell, where the air rises, nearly as thick as the layer and each its own,
     // from three fifths of it to all of it (cut flat by the layer's top, as the thicker were, they were white floes on
     // the sea from above), and a little more than half that at its edge (padsProfile); its base level out to the crack.
@@ -947,7 +1006,42 @@ float padsProfile(vec4 col, float above)
     return min(col.x, col.z * mix(0.55, 1.0, sqrt(clamp(col.x / max(0.4 * col.y, 1.0), 0.0, 1.0))) - above);
 }
 
-float padsCells(vec2 uv, vec2 tilt, vec2 going2, float C, int per, float when, float above, float share, float crack, float used, float corner, out float size, out float age, out float lift, out float leaves)
+// (How much of a pad a cell's column has, as padsStrong has it: nothing where the cell is empty.)
+float padsStrength(vec4 col)
+{
+    float going = clamp((col.w - 0.7) / 0.3, 0.0, 1.0);
+    going *= going * (3.0 - 2.0 * going);
+    return col.y > 0.0 ? clamp((col.w + 1.0) * 4.0, 0.0, 1.0) * (1.0 - going) : 0.0;
+}
+
+// (How far a going pad's base has risen, the part of padsColumn's liftOut that is not by chance: up to half its depth as it goes;
+// nothing where the cell is empty.)
+float padsRise(vec4 col)
+{
+    float going = clamp((col.w - 0.7) / 0.3, 0.0, 1.0);
+    going *= going * (3.0 - 2.0 * going);
+    return col.y > 0.0 ? going * 0.5 * col.z : 0.0;
+}
+
+// (The pads of a closed raft joined underneath (2026-11-24, the night; _CloudPads): a cell's pillow (padsProfile) and with it a
+// slab from the layer's base up to `up` metres (nothing: not joined, the pillow alone), out to `joinX` (padsColumn's joinOut),
+// as high as the cell's pad is strong and drawn in towards the cell's middle as its pillow is (padsColumn's e: by 0.65 of its
+// `across` where it has nothing), so that it grows and goes with it; the two run together over a quarter of the slab's
+// depth. Each pad standing alone down to its base, as until then, from under a closed deck every pad was a cushion with its
+// own rounded outline, and the deck from the pad at night, lit by a flash, a stack of them to the horizon (heap23i2), where
+// photographs of stratocumulus from below show one base, wavy and lumpy, and the cells in it as darker and lighter patches
+// (pictures/reference-stratocumulus-below). Over the slab the cracks between the pads stay open, down to it: from above the
+// deck is still cells, and not the crumpled white sheet a sheet joining them all the way up made of it (see formStep's fill).
+// Drawn in only by its height at first, a growing or going pad's slab stayed as wide as its cell, a thin sheet there. Drawn in
+// since the second compile of that morning, and taken then for the cure of a spray of flakes at a raft's edge by day (deck24b),
+// which it was not: they were a going pad's base pulled down by the join, see formOneNear's under.)
+float padsJoined(vec4 col, float joinX, float above, float up)
+{
+    float strong = padsStrength(col), alone = padsProfile(col, above), high = up * strong;
+    return high > 1.0 ? larger(alone, min(joinX - (1.0 - mix(0.35, 1.0, strong)) * col.y, high - above), 0.25 * high) : alone;
+}
+
+float padsCells(vec2 uv, vec2 tilt, vec2 going2, float C, int per, float when, float above, float share, float crack, float used, float corner, float joinUp, out float size, out float age, out float lift, out float risen, out float leaves, out float joinIn)
 {
     // (The ground under the cells bent by up to a fifth of a cell each way, over a cell and a half and less: their edges
     // then wander as the edges of real cells do. Straight, and even as arcs, a deck of them was a quilt of tiles. The
@@ -977,7 +1071,9 @@ float padsCells(vec2 uv, vec2 tilt, vec2 going2, float C, int per, float when, f
     vec2 room = mix(in_, 1.0 - in_, step(0.0, going2));
     vec2 until = room / max(abs(going2), vec2(1e-7));
     leaves = 0.75 * min(until.x, until.y);
-    vec4 col = padsColumn(uv, tilt, C, per, when, share, crack, used, corner, lift);
+    float joinX;
+    vec4 col = padsColumn(uv, tilt, C, per, when, share, crack, used, corner, joinUp > 1.0, lift, joinX);
+    risen = padsRise(col);
     // (The lanes: towards the lines' troughs the cloudlets thin to a fifth and draw back a little, and their margins soften (padsFray),
     // so that a lane is sky between wisps and not a cut; the cloudlets that are there grow by as much as the lanes took (only those
     // grow: the clear patches of the day's pattern stay clear). Drawn back to an edge and joined along the crests, as first tried, the
@@ -990,8 +1086,8 @@ float padsCells(vec2 uv, vec2 tilt, vec2 going2, float C, int per, float when, f
         col.z *= mix(1.0, mix(1.0, 0.2, lane), padsRows);
         padsFray = padsRows * lane;
     }
-    size = col.y > 0.0 ? max(col.y, 0.25 * C) : 0.0; age = col.w;
-    return padsProfile(col, above);
+    size = col.y > 0.0 ? max(col.y, 0.25 * C) : 0.0; age = col.w; joinIn = joinX;
+    return padsJoined(col, joinX, above, joinUp);
 }
 
 // The same heaps, for the map (go 5): for a place over the ground, the heap that has it or stands nearest, with the heaps
@@ -1455,6 +1551,21 @@ float farInside(int L, vec3 col, float above, float used, float heapy, float she
     // walls: from above floes, shards and a deck of ice, and from the ground the far heaps a palisade of white pillars along
     // the horizon.)
     top *= sqrt(clamp(t * (1.0 - level) * 600.0 / mix(mix(300.0, 400.0, sheet), max(350.0, 0.8 * top), heapy), 0.0, 1.0));
+    // (A heap's top domed, not pointed (_CloudFarTop, 2026-11-24). Its height above rises with the cells' own value, and that is one
+    // less the distance to a cell's point, a cone on each point (cells): and the edge's shoulder above, which a tall heap never gets
+    // to the end of, rises all the way to its middle as well. From the ground the far heaps stood along the horizon as pointed tents
+    // with straight sides (fin8_d1_0), where the photographs' far heaps are domes and cauliflowers with flat bases. So over its last
+    // stretch to its full height a heap's top levels off, a quarter of an ellipse from its edge with the shoulder's own rise there and
+    // its slope nothing where it gets there, and is level from there on, its lumps (below) on it. So far in from its edge by farRim's
+    // metres, not by the cover's excess: while the far field takes over, its strongest parts alone stand, each a few tens of metres
+    // across by farRim, and by the excess each would have been at its full height, a pillar.)
+    if (_CloudFarTop.x > 0.0 && heapy > 0.001)
+    {
+        float u = clamp(t * (1.0 - level) * 600.0 / (_CloudFarTop.y > 0.0 ? _CloudFarTop.y : 200.0), 0.0, 1.0), v = 1.0 - (1.0 - u) * (1.0 - u);
+        float tall = 1.0 - _CloudFarTop.z * (1.0 - smoothstep(0.76, 0.9, warp.r));
+        float high = _CloudFarTop.w > 0.0 ? _CloudFarTop.w : 1.0;
+        top = mix(top, used * high * tall * (0.3 + 0.7 * v) * sqrt(v), clamp(_CloudFarTop.x, 0.0, 1.0) * heapy);
+    }
     // (and on it lumps of 250, 125 and 62 m, the small noise's cells, as far as a pixel can show them: from ten kilometres
     // above, a cauliflower and not a smooth floe; from orbit they are below a pixel and the top is smooth)
     float fineMip = log2(pixel / 15.6);
@@ -1567,7 +1678,8 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
     vec4 K = formKind[L], H = formHeap[L], B = formBank[L], M = formMore[L];
     float heapy = K.x, sheet = K.y, used = K.z, deep = M.z, cover = M.x;
     // (each heap a dome over its base, or a column where they tower)
-    heapsBuild(formRaw[L].w);
+    float towering = formRaw[L].w * (1.0 - clamp(_CloudTower.y, 0.0, 1.0));
+    heapsBuild(towering);
     int per = int(perF + 0.5);
     float C = N / perF;
     // (how wide a pixel of the picture is at this distance, in metres, and a stride of the seeker's (see the walk); `lod`
@@ -1594,6 +1706,8 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
         softWide = clamp((wide.r - wide.g) / max(1.0 - wide.g, 0.02), 0.0, 1.0);
     }
     float size = 0.0, age = 0.0, lift = 0.0, inside = -1e5, leaves = 1e6;
+    float risen = 0.0;   // (how much of `lift` is a going pad's base risen, which the pads' join keeps whole: see under)
+    float joinIn = 1e5;  // (how far in from a free edge of the pads' join the place is, padsColumn's joinOut: see under)
     // ---- the banks. The usual sky is not heaps strewn evenly: "usually the clouds aren't so scattered. They're like huge
     // plateaus" (the user, 2026-10-12), and photographs say the same: the heaps of a fair day stand gathered, run
     // together into banks some kilometres across and several times wider than they are deep, level and grey underneath
@@ -1607,7 +1721,7 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
     // layer, where two sizes of lattice are both there), a bank with a small share had every distance from it made
     // small, and the lumps, which stand a hundred metres proud, then made cloud of the clear air for kilometres round
     // it: in the game, where the layer's depth changes from place to place, teeth along the edge of every bank.)
-    float banks = B.x, bank = -1e5, bankFoot = 0.0;
+    float banks = B.x, bank = -1e5, bankFoot = 0.0, bankTop = 0.0;
     for (int once = banks > 0.01 ? 0 : 1; once < 1; once++)
     {
         vec4 broad = textureLod(_CloudShape, col.yzx * 0.27 + vec3(0.61, 0.17, 0.43), 2.0 * _CloudHaze.x);
@@ -1623,6 +1737,7 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
         // (its own top well under the layer's, lower at its edge than further in, and rounded off towards its side:
         // the heaps in it stand through it, a top of domes and not a level lid)
         float top = min(used, 900.0) * mix(0.42, 0.68, smoothstep(0.0, 900.0, within)) * (0.9 + 2.0 * (softWide - 0.5));
+        bankTop = top;
         bank = -larger(-within, above - top, 140.0);
     }
     // (Read from the map drawn once a frame, where there is one: two readings, and the egg of the heap they name.)
@@ -1638,7 +1753,15 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
     // (the low layer's cracks closing to a few tens of metres where most of the sky is covered, its cells' corners rounded
     // over a twentieth of a cell: a deck, as stratocumulus of nine tenths is, broken by the gaps between its rafts and its
     // cells that come and go; the middle sky's as they were, the mackerel sky's cloudlets with sky between them)
-    float crack = C * (L == 0 ? mix(0.42, 0.012, ramp(0.05, 0.75, cover)) : mix(0.42, 0.05, ramp(0.05, 0.8, cover)));
+    // (The middle sky's widest crack narrower by _CloudSmall.x where little of it is covered: at 0.42 of a cell, as until
+    // 2026-11-23, a cloudlet at a raft's ragged edge, where the cover runs down to nothing, was a tuft some 70 m across, half a
+    // degree from the ground, and a sky little covered was a confetti of flakes (the owner's brother: the clouds "kind of
+    // weird"); altocumulus's cloudlets are one to five degrees across, cirrocumulus's under one.)
+    float crack = C * (L == 0 ? mix(0.42, 0.012, ramp(0.05, 0.75, cover)) : mix(0.42 - _CloudSmall.x, 0.05, ramp(0.05, 0.8, cover)));
+    // (the low layer's pads joined underneath where its raft is closed (padsJoined): how high, and how much of each pad's rise of
+    // its base by chance is kept there, so that the base is one from pad to pad)
+    float joined = L == 0 && _CloudPads.x > 0.0 ? (1.0 - heapy) * (1.0 - sheet) * smoothstep(_CloudPads.y, max(_CloudPads.z, _CloudPads.y + 0.01), cover) : 0.0;
+    float joinUp = _CloudPads.x * usedPads * joined;
     for (int once = onMap ? 0 : 1; once < 1; once++)
     {
         vec2 muv = mapAt / _CloudHeapsAt.y;
@@ -1646,8 +1769,12 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
         inside = -heap.r;
         for (int pads = heapy < 0.5 ? 0 : 1; pads < 1; pads++)
         {
-            inside = padsProfile(heap, above);
-            size = heap.g > 0.0 ? max(heap.g, 0.25 * C) : 0.0; age = heap.a; lift = textureLod(_CloudHeapsB, muv, 0.0).r;
+            vec2 heapB = textureLod(_CloudHeapsB, muv, 0.0).rg;
+            inside = padsJoined(heap, heapB.g, above, joinUp);
+            // (the rise no more than the whole lift: the map is read between its dots, and where a pad's dot and an empty cell's are
+            // read together, the rise from the two together can be more than the lift, by up to some 17 m at the pillow's edge by
+            // the sums, not seen)
+            size = heap.g > 0.0 ? max(heap.g, 0.25 * C) : 0.0; age = heap.a; lift = heapB.r; risen = min(padsRise(heap), lift); joinIn = heapB.g;
         }
         for (int there = heapy >= 0.5 && heap.g > 15.0 ? 0 : 1; there < 1; there++)
         {
@@ -1675,7 +1802,7 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
         {
             float f = side == 0 ? formFace : formOther, mine = side == 0 ? formMine : 1.0 - formMine;
             vec3 cg = faceOf(col, f), ug = faceOf(formUp, f);
-            float size2 = 0.0, age2 = 0.0, lift2 = 0.0, leaves2 = 1e6, inside2 = -1e5;
+            float size2 = 0.0, age2 = 0.0, lift2 = 0.0, risen2 = 0.0, leaves2 = 1e6, inside2 = -1e5, joinIn2 = 1e5;
             // (the middle sky's cloudlets in rows across the wind, over some regions some tens of kilometres across: see padsRows)
             vec2 wd = faceOf(_CloudDrift.xyz, f).xy;
             padsRowsWay = dot(wd, wd) > 1e-6 ? normalize(wd) : vec2(1.0, 0.0);
@@ -1686,14 +1813,14 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
                 inside2 = heapsRound(cg.xy * perF + vec2(7.3, 3.1) * f, -ug.xy / ug.z, faceOf(across, f).xy * (perF / N), C, per, _CloudForm.y, above, share * mine, widest, evenly, join, tall, used, B.z, size2, age2, lift2, leaves2);
             for (int once2 = heapy < 0.98 ? 0 : 1; once2 < 1; once2++)
             {
-                float sizeC, ageC, liftC, leavesC, w = heapy > 0.02 ? heapy : 0.0;
-                float insideC = padsCells(cg.xy * perF + vec2(7.3, 3.1) * f, -ug.xy / ug.z, faceOf(across, f).xy * (perF / N), C, per, _CloudForm.y, above, share * mine, crack, usedPads, L == 0 ? 0.05 : 0.0, sizeC, ageC, liftC, leavesC);
-                inside2 = mix(insideC, inside2, w); size2 = mix(sizeC, size2, w); age2 = mix(ageC, age2, w); lift2 = mix(liftC, lift2, w); leaves2 = min(leaves2, leavesC);
+                float sizeC, ageC, liftC, risenC, leavesC, joinInC, w = heapy > 0.02 ? heapy : 0.0;
+                float insideC = padsCells(cg.xy * perF + vec2(7.3, 3.1) * f, -ug.xy / ug.z, faceOf(across, f).xy * (perF / N), C, per, _CloudForm.y, above, share * mine, crack, usedPads, L == 0 ? 0.05 : 0.0, joinUp, sizeC, ageC, liftC, risenC, leavesC, joinInC);
+                inside2 = mix(insideC, inside2, w); size2 = mix(sizeC, size2, w); age2 = mix(ageC, age2, w); lift2 = mix(liftC, lift2, w); risen2 = mix(risenC, risen2, w); leaves2 = min(leaves2, leavesC); joinIn2 = joinInC;
             }
-            if (side == 0) { inside = inside2; size = size2; age = age2; lift = lift2; leaves = leaves2; }
+            if (side == 0) { inside = inside2; size = size2; age = age2; lift = lift2; risen = risen2; leaves = leaves2; joinIn = joinIn2; }
             else
             {
-                if (inside2 > inside) { size = size2; age = age2; lift = lift2; }
+                if (inside2 > inside) { size = size2; age = age2; lift = lift2; risen = risen2; joinIn = joinIn2; }
                 inside = larger(inside, inside2, join);
                 leaves = min(leaves, leaves2);
             }
@@ -1703,7 +1830,7 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
     // lattice's largest, in the middle of its life, on the layer's base)
     // (Where two sizes of lattice are both there, the bank is in both, whole, and its lumps, which are of each lattice's
     // own size, stand as proud in each as that lattice's share: the one's lumps go as the other's come.)
-    float bankShare = onMap ? smoothstep(0.0, 0.5, weight) : 1.0, whole = 0.0;    // (whole: how much a bank or a sheet has the place, for the light: see heapsBody below)
+    float bankShare = onMap ? smoothstep(0.0, 0.5, weight) : 1.0, whole = 0.0, bankHas = 0.0;    // (whole: how much a bank or a sheet has the place, for the light: see heapsBody below)
     for (int once = banks > 0.01 ? 0 : 1; once < 1; once++)
     {
         // (The bank's numbers taken over from the heap's across the width the two are joined over, not at the line where the
@@ -1711,8 +1838,8 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
         // tenths of that, and switched at that line, the base had a ledge tens of metres high there: slabs hung under heaps (the
         // lab), and, it seems, the thin bright arc across a heap's underside from the pad (the main chat, 2026-10-18).)
         float toBank = clamp(0.5 + 0.5 * (bank - inside) / (0.2 * C), 0.0, 1.0);
-        whole = toBank;
-        size = mix(size, mix(size, 0.42 * C, 0.7), toBank); age = mix(age, age * 0.3, toBank); lift = mix(lift, lift * 0.3, toBank);
+        whole = toBank; bankHas = toBank;
+        size = mix(size, mix(size, 0.42 * C, 0.7), toBank); age = mix(age, age * 0.3, toBank); lift = mix(lift, lift * 0.3, toBank); risen = mix(risen, risen * 0.3, toBank);
         bankShare = mix(bankShare, smoothstep(0.0, 0.5, weight), toBank);
         inside = larger(inside, bank, 0.2 * C);
     }
@@ -1725,7 +1852,7 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
         float thick = used * mix(0.55, 1.0, sheet) * fill * clamp((softWide - M.y) / 0.045 + 0.2, 0.0, mix(1.0, 0.75 + 0.5 * softWide, sheet));
         float slab = min(above, thick - above);
         // (the pads' numbers kept where a pad has the place, the sheet's own where it has)
-        if (slab > inside) { size = mix(size, 0.42 * C, 0.5); lift = 0.0; }
+        if (slab > inside) { size = mix(size, 0.42 * C, 0.5); lift = 0.0; risen = 0.0; }
         slabUp = max(thick - above, 0.0);
         slabShare = clamp(0.5 + (slab - inside) / max(0.5 * join, 1.0), 0.0, 1.0);
         whole = max(whole, slabShare);
@@ -1739,12 +1866,22 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
     float lump = C * mix(mix(0.15, 0.4, sheet), 0.36, heapy);
     // (and not as proud everywhere: over some kilometres a top is smoother, where the air has stopped rising, and over
     // others lumpier, where it still is; lumps all alike over a whole bank were a sheet of bubbles)
-    float proud = mix(mix(0.7, 0.22, sheet), 1.25, heapy) * mix(0.45, 1.25, smoothstep(0.42, 0.6, softWide));
+    // (A towering heap's lumps not smoothed so, by _CloudTower.z (2026-11-24, 10:2x): a heap that towers is one whose air is
+    // still rising, and the photographs' congestus are cauliflower to the top (congestus-pl-01 and 02, towering-nj). Smoothed
+    // where softWide says the air has stopped, a towering heap's top, round already, may be day 1's smooth white eggs
+    // (fin8_d1_0, eggs2x.jpg: on the usual day, seven in eight, a layer 3 km deep has banks, 0.8 of a shallow one's, and so
+    // softWide's regions; on the day of puffs it has none, and every heap is lumped alike).)
+    float proud = mix(mix(0.7, 0.22, sheet), 1.25, heapy) * mix(mix(0.45, 1.25, smoothstep(0.42, 0.6, softWide)), 1.25, clamp(_CloudTower.z, 0.0, 1.0) * towering);
     // (Under the lid of a shallow layer the lumps count for little: the air there is held down, and what spreads out
     // under it is flat and thin. With lumps a hundred metres proud on a pad a hundred metres thick, the pad was torn
     // into leaves, one over another. And they reach as much less far: the walk goes slowly only as near a surface as its
     // lumps can stand out from it, which over the flat top of a bank seen from just above is most of the way.)
     float damp = (1.0 - 0.8 * heapy * (1.0 - smoothstep(1400.0, 2600.0, deep)) * smoothstep(0.5, 0.85, above / used)) * bankShare;
+    // (And in a bank, its lumps standing out by no more than _CloudSmall.z times its own depth there: a bank where little of the
+    // sky is covered is a slab a hundred or two metres deep, in the middle sky less, and lumps standing out by as much as it is
+    // deep tore it into flakes, a spray round a few solid patches (2026-11-23, the night: day 5 of the eight, days2311_5).)
+    for (int once = _CloudSmall.z > 0.0 && bankHas > 0.0 ? 0 : 1; once < 1; once++)
+        damp *= mix(1.0, clamp(_CloudSmall.z * bankTop / max(0.5 * lump * proud, 1.0), 0.2, 1.0), bankHas);
     // (On a heap two thirds of it: its lumps no further out than before they were made larger and prouder, held to a fifth of their
     // share (below), however much deeper their creases. With the whole, the walk went slowly over a wider band round every heap:
     // 5 ms a frame more at the pad (the main chat, 2026-10-21), for the same picture within a level.)
@@ -1777,19 +1914,53 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
     // (Read only where the small noise is read too: at the walk's own steps, and at the light's first two towards the
     // sun, which are what show a lump its own shade. The light's further steps, tens and hundreds of metres off, ask
     // only for the shape under the lumps.)
-    float moved = 0.0, wisps = 1.0;
+    float moved = 0.0, wisps = 1.0, blotches = 1.0;
     if (fine)
     {
         vec4 big = textureLod(_CloudShape, at * ls + vec3(0.19, 0.43, 0.67), max(lod + log2(ls) - 1.0, 0.0) * _CloudHaze.x);
         // (and where the cloud is in wisps and holes: see the density at the end)
         wisps = smoothstep(0.42, 0.6, big.g * 0.5 + big.b * 0.3 + big.a * 0.2);
+        // (Or, the middle sky's, by _CloudWisps.x the noise's own Perlin without the cells it was swelled by (2026-11-24, 07:1x; as
+        // the low base's blotches by _CloudBlotch.w, below). A thin cloudlet, a pad of a hundred metres, is patchy all through, and
+        // the cells' layers, cones, cut it along their creases into angular pieces: a band of altocumulus from the ground was a
+        // spray of flat flakes with hard straight edges (fin8_d5_0 at 1:1), where the photographs' cloudlets are soft puffs with
+        // round holes and frayed margins (photographs of altocumulus). Perlin's noise is smooth through.)
+        if (L == 1 && (_CloudWisps.x > 0.0 || _CloudWisps.z > _CloudWisps.y))
+        {
+            float wx = clamp(_CloudWisps.x, 0.0, 1.0);
+            bool givenW = _CloudWisps.z > _CloudWisps.y;
+            wisps = smoothstep(givenW ? _CloudWisps.y : mix(0.42, 0.38, wx), givenW ? _CloudWisps.z : mix(0.6, 0.62, wx),
+                               mix(big.g * 0.5 + big.b * 0.3 + big.a * 0.2, clamp((big.r - big.g) / max(1.0 - big.g, 0.05), 0.0, 1.0), wx));
+        }
+        // (and a low cloud's base mottled by the same pattern, read _CloudBlotch.x smaller copies coarser and taken over its own
+        // range: read as the lumps are, from under a heap overhead its cells' creases cut the base through along thin lines, a bright
+        // thread wandering across it like a scratch, where a real base is dark and light in soft ragged patches (2026-11-24, 03:4x:
+        // ce2411_u3_180, beside photographs of cloud bases))
+        blotches = wisps;
+        if (L == 0 && _CloudBase.x > 0.0 && (_CloudBlotch.x > 0.0 || _CloudBlotch.z > 0.0 || _CloudBlotch.w > 0.0))
+        {
+            vec4 coarse = _CloudBlotch.x > 0.0 ? textureLod(_CloudShape, at * ls + vec3(0.19, 0.43, 0.67), (max(lod + log2(ls) - 1.0, 0.0) + _CloudBlotch.x) * _CloudHaze.x) : big;
+            // (Or, by _CloudBlotch.w, the noise's own Perlin without the cells it was swelled by (2026-11-24, 07:0x). Tried at the pad
+            // (06:25-06:51, tr2411), the cells' layers read coarser only softened the thin lines: every set still drew them at 1:1
+            // (tr2411_veins.jpg), for a cell is a cone and the base, mottled by it, is folded along each crease between two. Perlin's
+            // noise is smooth through, and a base mottled by it rises and falls in soft billows, as the photographs' do. It is in r:
+            // stage 0 stores c4 + soft (1 - c4), the cells (g) and the Perlin's share of what they leave, so soft is (r - g) / (1 - g);
+            // g never comes above 0.87, and in eight bits it is good to 0.003, at most 0.02 (billows_preview.py and billows_err.py,
+            // stage 0 ported to numpy; not in git). Its middle nine tenths run from 0.38 to 0.62: taken over that range, unless y and z
+            // give one.)
+            float billows = clamp((coarse.r - coarse.g) / max(1.0 - coarse.g, 0.05), 0.0, 1.0);
+            float bw = clamp(_CloudBlotch.w, 0.0, 1.0);
+            bool given = _CloudBlotch.z > _CloudBlotch.y;
+            blotches = smoothstep(given ? _CloudBlotch.y : mix(0.42, 0.38, bw), given ? _CloudBlotch.z : mix(0.6, 0.62, bw),
+                                  mix(coarse.g * 0.5 + coarse.b * 0.3 + coarse.a * 0.2, billows, bw));
+        }
         vec3 domes = 1.0 - (1.0 - big.gba) * (1.0 - big.gba);
         // (A crease between two lumps no deeper than three tenths of a lump's size: the cells' own creases go down to
         // nothing between any two of them, and a heap's side was scored with clefts, some of them through it.)
         // (The smaller two sizes count for more than they did, two thirds and two fifths of the largest, not a half and a quarter:
         // lumps on lumps. And no lump stands out by more than a fifth of its share: prouder, they stood clear of their heap, loose
         // puffs over its top, a spray of popcorn.)
-        moved = dot(clamp(domes - 0.715, vec3(-0.3), vec3(0.2)) * part, vec3(1.0, 0.65, 0.4)) * 1.6 * lump * proud;
+        moved = dot(clamp(domes - 0.715, vec3(-0.3), vec3(0.2 * (1.0 - _CloudSmall.w))) * part, vec3(1.0, 0.65, 0.4)) * 1.6 * lump * proud;
         // (read no finer than a pixel of the picture is wide: the small noise's cells are a sixteenth of what is read here
         // to a dot of it. Read two sizes finer than that, as it first was, cells of nine metres were read by pixels ten
         // metres apart, and what came of it was level stripes across every heap a few kilometres off.)
@@ -1801,7 +1972,10 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
         for (int read = smallLevel < 4.5 ? 0 : 1; read < 1; read++)
         {
             vec3 small = textureLod(_CloudDetail, at * (N / (cellSmall * 4.0)) + vec3(0.0, 0.0, _CloudDrift.w), smallLevel * _CloudHaze.x).rgb;
-            moved += dot(small - 0.48, vec3(1.0, 0.5, 0.3)) * 1.6 * cellSmall * proud;
+            // (out of the shape by _CloudSmall.y less than into it: where the shape's surface lies close along the line, as at a
+            // thin bank's edge, every small lump that stood out of it was a flake by itself)
+            float outward = dot(small - 0.48, vec3(1.0, 0.5, 0.3));
+            moved += (outward > 0.0 ? outward * (1.0 - _CloudSmall.y) : outward) * 1.6 * cellSmall * proud;
         }
     }
     moved *= damp;
@@ -1820,7 +1994,79 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
     // part under a bank (three tenths of it, as until the evening of 2026-10-18), it terraced the bank's underside: from below at a
     // few kilometres a wide grey lens with arcs nested in it (the main chat's lens in the middle sky), a crease across a bank
     // overhead, plates stacked one over another at the horizon, upright stripes on a bank's face (the lab).)
-    float under = above - lift * (1.0 - bankFoot) - (softWide - 0.5) * 260.0 * mix(0.5, 1.0, heapy) + going * (1.5 * moved + 40.0);
+    // (Where the pads are joined underneath, each pad's rise of its base by chance (up to 30 m, padsColumn's liftOut) kept by
+    // _CloudPads.w alone, so that the base is one from pad to pad; kept whole (deck24w1, w 1), the pads stood apart at night as
+    // not joined, each on its own base. A going pad's base, risen by half its depth as it goes (padsRise), kept whole there: pulled
+    // down to the layer's base with the rest, as on the morning of 2026-11-24, what was left of the pad hung down to it, and from
+    // under a raft's edge by day, where not joined there was one small puff, was a spray of flakes (deck24d; deck24w5, half kept:
+    // fewer of them; deck24w1: none).)
+    // (The rest of the rise by chance evened out down to the layer's base by w up to 1; from 1 to 2, evened out up to the
+    // highest such rise instead (30 m), by w less 1 (2026-11-24, 10:2x). Evened out down, a pad's base was drawn below its own,
+    // and from under a raft's edge by day, after the going pad's rise was kept whole, there were still two flakes and a sliver
+    // with all of it evened out (deck24s, w 0), the same a little smaller with half kept (deck24v, w 0.5), none with all kept
+    // (deck24w1, w 1): the further down, the more flakes. Evened out up, no pad's base is lower than its own, and the base is
+    // still one surface from pad to pad.)
+    // (Filmed evened out up, w 2 (deck24u, 2026-11-24, 12:0x-12:2x): from under a raft's edge by day no flakes, as not joined;
+    // but at night from the pad the cushions stood apart again, near as not joined (deck24u00), where evened out down they ran
+    // together (deck24u0). Not the layer's base cutting the base evened out down, as was then thought: with the level evened
+    // out to made a floor too, as the layer's base is (deck24f, 14:3x), nothing changed that shows (against deck24u 0.4 to 2.4
+    // per cent of the picture, as two rounds alike), and the floor was taken out again. Evened out down rather than up, every
+    // pad's lowest 30 m is cloud: from the pad at night the lower edges of the cushions, where they meet (against w 2, darker
+    // and smaller there in n_far and n_cloud), and from above a raft's skirts. And by day at a raft's edge, from under it, the
+    // flakes. Taken from a numpy copy of the pads (tools/dev/scratch-2026-11-24-pc/flakesim.py) for the remains of pads going,
+    // a going pad's rise by chance is kept too, as it goes (padGoing, the same ramp as padsRise's); filmed (deck24k, 16:2x) it
+    // changed nothing that shows, the night's merge as before and the flakes too (three bits apart from the raft, 719 pixels
+    // of frame 180 against 771: flakecount.py). The copy, without lumps, drew no flakes as such. In the films each flake
+    // stands where not joined has one faint puff (45 pixels), only larger: a pad's thin rim at the raft's edge, deeper by the
+    // rise evened out; and not every edge's: at another moment of the same deck, as built, there were none (deck24x0, 17:3x).
+    // So near a free edge of the join, an edge with no pad joined across it (the raft's ragged edge, a hole in it), a pad's
+    // base keeps its own rise by chance, over _CloudPadsEdge.x metres in from it (joinIn: padsColumn's joinOut, how far inside
+    // the cloud the cells make together at the layer's foot, as the join's slab is drawn), and further in, where the cushions
+    // meet, is evened out down as before. And by _CloudPadsEdge.y a growing pad, small and thin as it comes, keeps its rise by
+    // chance as it grows (padGrowing, padsStrength's ramp), as a going pad does as it goes. Both nought as built: to be filmed
+    // in deck24d's order, n_day third (its sky is the moment's: filmed first, deck24x, it was another, without flakes).)
+    float evenUp = clamp(_CloudPads.w - 1.0, 0.0, 1.0);
+    float padGoing = clamp((age - 0.7) / 0.3, 0.0, 1.0);
+    padGoing *= padGoing * (3.0 - 2.0 * padGoing);
+    float freeEdge = _CloudPadsEdge.x > 0.0 ? 1.0 - smoothstep(0.0, _CloudPadsEdge.x, joinIn) : 0.0;
+    float padGrowing = (1.0 - clamp((age + 1.0) * 4.0, 0.0, 1.0)) * clamp(_CloudPadsEdge.y, 0.0, 1.0);
+    float lifted = mix(lift, risen + mix((lift - risen) * mix(mix(min(_CloudPads.w, 1.0), 1.0, max(padGoing, padGrowing)), 1.0, freeEdge), 30.0, evenUp), joined);
+    float under = above - lifted * (1.0 - bankFoot) - (softWide - 0.5) * 260.0 * mix(0.5, 1.0, heapy) + going * (1.5 * moved + 40.0);
+    // (And under a heap's lobes not level, but each lobe's underside rounded up towards its edge and into the crease between it
+    // and the next, as the lumps standing out over it are (2026-11-23, the afternoon). Level, each lobe's underside was a smooth
+    // flat oval, all of them at the one height: from under a heap lit by a flash, stacked smooth discs with bright seams between
+    // them (the films' n_cloud and n_far, heap23g; seen level from 900 m, their edges one line), where the photographs' storm
+    // clouds are lumpy and ragged underneath (pictures/reference-lightning-night). Raised only, as no cloud is drawn under the
+    // layer's base: by Clouds.cs's Underside x of what the lumps stand out by, from the same reading of the noise as theirs but
+    // at the base under the place, so that the base is one surface (read here, the reading changes with height as fast as the
+    // base would rise and fall by it, and the cut was then several surfaces, one over another); and its cells' tops left round,
+    // not cut flat as the lumps' are, or each lobe's underside would be a smaller flat oval. Read only near the base (from 60 m
+    // under it, past which nothing is cloud whatever it says), and gone over the hundred metres above where it reaches. A heap's
+    // water by height (heapsBody) is by the level base, as before.)
+    // (A pad's underside the same, by Underside's w where a heap's is by its x; a sheet's left level. The smooth discs stacked one
+    // over another in that afternoon's films were not a heap's lobes but the low layer's pads, stratocumulus: from the pad, under
+    // the deck, each pad's level underside a dark oval with its lit side over it, the pads further off lower and flatter, a stack
+    // of saucers to the horizon (heap23h0 and heap23h, alike with a heap's rounding and without; heap23h120, the layers left out
+    // and the storms alone: gone).)
+    float underL = under, lobed = mix(_CloudLobes.w * (1.0 - sheet), _CloudLobes.x, heapy);
+    float riseMost = lobed * lump * proud * damp * 0.585 * dot(part, vec3(1.0, 0.65, 0.4));
+    for (int once = fine && riseMost > 1.0 && under > -60.0 && under < riseMost + 100.0 ? 0 : 1; once < 1; once++)
+    {
+        vec4 baseLumps = textureLod(_CloudShape, (at - formUp * (under / N)) * ls + vec3(0.19, 0.43, 0.67), max(lod + log2(ls) - 1.0, 0.0) * _CloudHaze.x);
+        vec3 baseDomes = 1.0 - (1.0 - baseLumps.gba) * (1.0 - baseLumps.gba);
+        float rise = lobed * lump * proud * damp * dot(min(1.0 - baseDomes, vec3(0.585)) * part, vec3(1.0, 0.65, 0.4));
+        underL = under - rise * (1.0 - smoothstep(riseMost + 40.0, riseMost + 100.0, under));
+    }
+    // (And a pad's underside rounded up into its edge, as a cushion's is: a quarter round, upright at its side and level at its
+    // foot, Underside's y of the pads' depth up the side and as far in under it. Level out to its edge, as it was, each pad was a
+    // plate with a square rim, and from under the deck the lit rim of each stood over the dark oval of its underside. By how far
+    // inside the pad without its lumps the place is: near the base, how far in from its edge.)
+    float rimmed = _CloudLobes.y * usedPads * (1.0 - heapy) * (1.0 - sheet);
+    for (int once = rimmed > 1.0 && plain < rimmed ? 0 : 1; once < 1; once++)
+    {
+        float r = clamp(1.0 - plain / rimmed, 0.0, 1.0);
+        underL -= rimmed * (1.0 - sqrt(1.0 - r * r));
+    }
     // (The top under the lid is uneven by lumps too: low domes. But not by the lumps as they are at this place: they
     // change as fast with height as they stand proud, and a level top moved up and down by them is not one surface but
     // several, one over another every twenty metres: level stripes across every heap that reaches the layer's top, and a
@@ -1833,9 +2079,9 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
         vec3 overDomes = 1.0 - (1.0 - over.gba) * (1.0 - over.gba);
         lidMoved = dot((overDomes - 0.715) * part, vec3(1.0, 0.5, 0.25)) * 1.6 * lump * proud * domed * bankShare;
     }
-    inside = min(inside, min(under, below + lidMoved));
+    inside = min(inside, min(underL, below + lidMoved));
     insideOut = inside;
-    smoothOut = min(plain, min(under, below + lidMoved));
+    smoothOut = min(plain, min(mix(under, underL, _CloudLobes.z), below + lidMoved));
     // (how much sky is seen: more on the tops of lumps than in the creases between them, more high on a heap than low)
     // (In the creases half of what the tops of lumps see, not a twelfth: the light of the sky comes into a crease from
     // the lit cloud on either side of it as well, and creases drawn as dark as an open sky alone would leave them were
@@ -1858,7 +2104,13 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
     // mottled, a thin one (a pad of a little over a hundred metres, as many are) patchy all through. Even through, as they were, the
     // thin cloudlets were clear film with a crisp outline among the white ones, cellophane (the main chat, 2026-10-18 18:33), where
     // a thin altocumulus in the photographs is a patch of wisps with the sky seen through its gaps.)
-    float patchy = mix(mix(1.0, wisps, L == 1 ? (1.0 - heapy) * (1.0 - sheet) : 0.0), 1.0, clamp(under / 160.0, 0.0, 1.0));
+    // (And a low heap's, bank's or pad's base mottled the same way, by _CloudBase.x of its density through its lower _CloudBase.w
+    // metres (2026-11-24, the night). From under it, in the photographs, a towering cumulus' base and a bank's are dark and light in
+    // ragged patches some tens to hundreds of metres across: the lightness less its own blur over a twentieth of the picture
+    // spreads 3 to 7 per cent of it (photographs of cloud bases), where under day 7's heap ours read 1.3 to 1.5
+    // per cent, a smooth grey with long faint streaks across it (fin8_d7). Nought: as until then, level and even.)
+    float patchy = L == 1 ? mix(mix(1.0, wisps, (1.0 - heapy) * (1.0 - sheet)), 1.0, clamp(under / 160.0, 0.0, 1.0))
+                          : mix(mix(1.0, blotches, _CloudBase.x), 1.0, clamp(under / (_CloudBase.w > 0.0 ? _CloudBase.w : 160.0), 0.0, 1.0));
     // (How thick the body the place is in is, the thinnest way through it, for the light scattered many times over (heapsBody's x;
     // stage 5, 2026-10-26): a heap as tall as it is made for its width, under the layer's top, and no wider; a pad as tall as its
     // layer lets it be, and no wider; as thin as a cloudlet of the middle sky is, and a heap that is going. A bank where it has the
@@ -1877,7 +2129,7 @@ float formOneNear(int L, float perF, float weight, vec3 q, vec3 col, float above
     // light deep in it. By whether it has the place, as at first, the light went over from the sheet's to a pad's in a step where the
     // two are joined (the second look, 2026-10-26); by how much, over the width they are joined over.)
     heapsBody.zw = vec2(slabUp, thinner * slabShare);
-    return clamp(inside / edge + 0.5, 0.0, 1.0) * clamp(mix(0.15, 0.35, heapy) + under / mix(mix(90.0, 200.0, sheet), 60.0, heapy), 0.0, 1.0) * (1.0 - 0.55 * going) * thinner * patchy * heapsBody.y;
+    return clamp(inside / edge + 0.5, 0.0, 1.0) * clamp(mix(0.15, 0.35, heapy) + underL / mix(mix(90.0, 200.0, sheet), 60.0, heapy), 0.0, 1.0) * (1.0 - 0.55 * going) * thinner * patchy * heapsBody.y;
 }
 
 // One layer's cloud at a place, so made: the low layer (L 0) or the middle one (1), by what formStep worked out for the
@@ -2547,8 +2799,10 @@ float cellNew(vec3 p, float h, vec3 q, vec4 a, vec4 b, vec4 wm, bool fine, float
         if (one > inside) size = R;
         inside = larger(inside, one, 0.12 * reach);
     }
-    // (the lumps: the largest a quarter of the great tower's half-width)
-    float lump = 0.25 * R0, reachOut = 0.5 * lump;
+    // (the lumps: the largest a quarter of the great tower's half-width; by _CloudBase.y a third, as a heap's were made larger on
+    // 2026-10-21: lobes upon lobes, each a good part of the tower, where a coat of small lumps on an egg is modelling clay)
+    // (and the walk's margin as much wider as they stand further out, so that it does not stride over them)
+    float lump = mix(0.25, 0.33, _CloudBase.y) * R0, reachOut = 0.5 * lump * (1.0 + 0.3 * _CloudBase.y + 0.2 * _CloudBase.z);
     // ---- the anvil: from four fifths of the way up, a slab drawn out downwind (its middle a reach and more downwind of the
     // tower, its length twice its width), thickest over the tower and thinning to nothing at its rim
     vec2 an = (at2 - vec2(1.1 * reach * strength, 0.0)) / (vec2(2.6, 1.7) * reach * (0.5 + 0.5 * strength));
@@ -2571,13 +2825,16 @@ float cellNew(vec3 p, float h, vec3 q, vec4 a, vec4 b, vec4 wm, bool fine, float
     vec4 big = textureLod(_CloudShape, atq * ls + vec3(0.47, 0.11, 0.83), max(lod + log2(ls) - 1.0, 0.0) * _CloudHaze.x);
     vec3 domes = 1.0 - (1.0 - big.gba) * (1.0 - big.gba);
     vec3 part = clamp(size / (vec3(1.3, 0.65, 0.33) * lump), 0.0, 1.0);
-    float moved = dot(max(domes - 0.715, vec3(-0.3)) * part, vec3(1.0, 0.5, 0.25)) * 1.6 * lump;
+    // (the two smaller sizes counting for more by _CloudBase.y, two thirds and two fifths of the largest, lumps on lumps, as a heap's
+    // since 2026-10-21; and the small noise prouder by _CloudBase.z: from near, a storm's tower stood smooth and carved where a
+    // photographed congestus is cauliflower all over (photographs of cloud bases))
+    float moved = dot(max(domes - 0.715, vec3(-0.3)) * part, mix(vec3(1.0, 0.5, 0.25), vec3(1.0, 0.65, 0.4), _CloudBase.y)) * 1.6 * lump;
     float soft = clamp((big.r - big.g) / max(1.0 - big.g, 0.02), 0.0, 1.0);
     if (fine)
     {
         float cellSmall = lump / 8.0;
         vec3 small = textureLod(_CloudDetail, atq * (N / (cellSmall * 4.0)) + vec3(0.0, 0.0, _CloudDrift.w), clamp(log2(pixel / (cellSmall / 16.0)) + 0.3, 0.0, 6.0) * _CloudHaze.x).rgb;
-        moved += dot(small - 0.48, vec3(1.0, 0.5, 0.3)) * 1.6 * cellSmall;
+        moved += dot(small - 0.48, vec3(1.0, 0.5, 0.3)) * 1.6 * cellSmall * (1.0 + _CloudBase.z);
     }
     float tower = min(inside + moved, above - (soft - 0.4) * 160.0);
     // (the tower's water by height over its base, as a heap's: see condensed; the anvil's ice, which takes over where it is denser,
@@ -3891,7 +4148,7 @@ void main()
         formStep(col, vec4(wm0.x * streetsAt(col, wm0), wm0.yzw), fromCam * (26000.0 / (0.48 * E * N)));
         vec4 K = formKind[0], Z = formSize[0], Hh = formHeap[0];
         vec4 best = vec4(1e5, 0.0, 0.0, 0.0), padsBest = vec4(-1e5, 0.0, 0.0, 0.0);
-        float raisedBest = 0.0;
+        float raisedBest = 0.0, joinBest = -6e4;
         // (both sizes of lattice where two are there, and both faces near where two meet: the heap whose edge is nearer has
         // the place, and where the edges of two are as near as one another within a join's width, something of both, as
         // heapsMap does among the heaps of one lattice)
@@ -3912,9 +4169,11 @@ void main()
                 {
                     vec2 puv = cf.xy * perF + vec2(7.3, 3.1) * f;
                     vec4 bend = textureLod(_CloudShape, vec3(puv * 0.17, 0.37), 1.5);
-                    float crack = C * mix(0.42, 0.012, ramp(0.05, 0.75, formMore[0].x));
-                    vec4 cell = padsColumn(puv + (bend.gb - 0.48) * 1.3, -uf.xy / uf.z, C, int(perF + 0.5), _CloudForm.y, Hh.x * weight * mine, crack, min(K.z, 560.0), 0.05, raised);
+                    float crack = C * mix(0.42, 0.012, ramp(0.05, 0.75, formMore[0].x)), joinX;
+                    vec4 cell = padsColumn(puv + (bend.gb - 0.48) * 1.3, -uf.xy / uf.z, C, int(perF + 0.5), _CloudForm.y, Hh.x * weight * mine, crack, min(K.z, 560.0), 0.05, _CloudPads.x > 0.0, raised, joinX);
                     if (padsBest.x < -1e4 || cell.x > padsBest.x) { padsBest = cell; raisedBest = raised; }
+                    // (the pads joined underneath: how far inside the cloud the cells make together, either size and face's)
+                    joinBest = max(joinBest, joinX);
                     continue;
                 }
                 vec4 one = heapsMap(cf.xy * perF + vec2(7.3, 3.1) * f, -uf.xy / uf.z, C, int(perF + 0.5), _CloudForm.y, Hh.x * weight * mine, C * Hh.y, Hh.z, C * Hh.w, tall, raised);
@@ -3927,7 +4186,7 @@ void main()
             }
         }
         SV_Target0 = K.x < 0.5 ? padsBest : best;
-        SV_Target1 = vec4(raisedBest, 0.0, 0.0, 1.0);
+        SV_Target1 = vec4(raisedBest, joinBest, 0.0, 1.0);
         return;
     }
 
@@ -4206,6 +4465,7 @@ void main()
     vec4 knownBody = vec4(1e5, 1.0, -1.0, 0.0);   // (and what the light asks of the body there: see heapsBody)
     vec2 knownDeck = vec2(0.0);                   // (and of its layer: see heapsDeck)
     vec4 knownForm = vec4(0.5, 0.5, -1.0, -1.0);  // (and what the second form's light asks there: see formLight)
+    float knownHeaps = -1e9;                      // (and whether it is in a heap or a tower: see heapsInside)
     float lastToward = -1.0;
     float lastFar = 0.0;     // (and of that, what lies further towards the sun than the walk's own steps that way look: another cloud's)
     float lastFaces = 2.0;   // which way a heap's surface faces at the last lit step, as the cosine of its angle to the sun (2: not known)
@@ -4273,6 +4533,9 @@ void main()
         bool knownStep = abs(t - knownT) < 0.01;
         float c = knownStep ? knownC : cloudAt(q, p, h, wa, wb, wc, wm, fine, lod);
         float open = heapsOpen, insideHere = heapsInside, near = heapsNear, smoothHere = heapsSmooth;
+        // (whether the place is in a heap or a tower, for a flash's light: at the step after a cloud's edge, as that step was first
+        // asked, as for heapsBody below)
+        float heapsHere = knownStep ? knownHeaps : heapsInside;
         // (the climb is told to this step's own reading alone: the second form's clearFor is worked out only for it)
         formClimbs = 2.0;
         // (What the light asks of the body the place is in (heapsBody). At the step after a cloud's edge, which is not asked again,
@@ -4318,7 +4581,7 @@ void main()
             float litAt = min(hi, lo + 10.0);
             if (hi < t - 0.5)
             {
-                knownT = t; knownC = c; knownBody = bodyHere; knownDeck = deckHere; knownForm = formHere;
+                knownT = t; knownC = c; knownBody = bodyHere; knownDeck = deckHere; knownForm = formHere; knownHeaps = heapsHere;
                 formHere = formEdge;
                 // (the cloud over that step taken as the mean of its two ends: it thickens from nothing at the edge)
                 c = 0.5 * (chi + c);
@@ -4709,7 +4972,113 @@ void main()
             // ---- lightning inside the cloud (its light spreads through the cloud by being scattered over and over, so it falls
             // off with distance more than it is dimmed by the cloud on the way)
             // (a stroke to the ground lights it from the channel's whole length, most where it comes out of the base: flashNear)
-            if (_CloudFlashA.w + _CloudFlashB.w > 0.0) here += flashLight(p, _CloudFlashTint.w);
+            // (And shaded by the cloud between the place and the flash within a few hundred metres of the place, as the sun's light
+            // is (2026-11-23). By the distance alone, as until then, every place of a heap a flash lit was as bright as every other
+            // at its distance, whichever way it faced and whatever stood between: an even glow over the heap's whole shape (the films
+            // of 2026-11-22, rim22out/n_far), where photographs of storms lit at night show bright lumps and dark folds, the near
+            // side of a lump between the eye and the flash dark, and the light coming through where the cloud thins. So three looks
+            // towards each flash, over stretches of 40, 100 and 250 m (the first two at their middles, for which way the surface
+            // faces), each counting the cloud in its stretch: where a heap or a storm's tower says how far inside it the look is, the
+            // share of the stretch inside by that, which goes smoothly across a surface, so that a look crossing a lump's edge draws
+            // no line of light over the heap; elsewhere what is there. Each at the middle of its stretch, the same in every frame:
+            // what is kept is lit anew from this frame's lines while a flash's light changes (cloudskeep.glsl), and looks moved about
+            // from frame to frame, as the sun's are, made the lit heap boil. Then lit as the sun lights: what is scattered many times
+            // over falling off slowly with the depth, weighed near the surface by the way it faces the flash (see below), and a share
+            // of what goes on nearly straight, dimmed by 0.15 of the depth, through thin places with the flash behind them. What lies
+            // further on is in the fall with distance. Both flashes in one loop, so that Windows' compiler makes one more copy of
+            // cloudAt, not two. Development builds' trial 30: unshaded, as until then.)
+            // (In heaps and storms' towers alone, where the lumps are, and by the distance alone elsewhere, as before: the layers and
+            // the haze glow as they did. Faded in over 60 m outside a heap's or tower's surface. In the night's films nearly all the
+            // cloud a flash lit was heaps and towers: shaded in all cloud (trial 31) they were the same within a level or two.)
+            // (A flash within cloud, with no channel below it: the first look alone (40 m), the way the surface faces taken over its
+            // whole range (turned away from the flash 0.3, side on 0.8, facing it 1.3), nothing gone on straight, and a strength of
+            // its own (w): its light is shut in by the cloud round it and comes out over a broad patch, falling off with the
+            // distance more than with the cloud on the way, as said above, the lumps standing in it by the way they face. Counted
+            // over the three looks as a stroke's (the second version that night; trial 32), the storm round the flash went dark
+            // but for a small patch round the flash, where the build before lit a broad glow, as the photographs show one
+            // (heap23v2/n_cloud, the flash 6 km off). The look keeps its 40 m within 40 m of the flash, going on past it, not
+            // shortened as a stroke's is near its channel: a flash within cloud is a channel kilometres long, not a point. A
+            // small ball of light some 40 m across stands at the flash's place in the glow without TUFX, some 25 levels of 255
+            // over the glow round it, the look shortened there (the third version, heap23v3/n_cloud) or not (the fourth,
+            // heap23v4); with TUFX's eye the glow's middle is white there and it does not show (heap23v4sky). Why, not known:
+            // TODO.md 2026-11-23. Strength 1.5 (Clouds.cs): the glow it adds as bright as before.)
+            // (Which way the surface faces a stroke (the morning after): from the heap without its lumps over the first look, as
+            // the sun's, so much of it from the lumps over the first look (FlashLook's y), and then so much from the lumps over the
+            // second, 90 m on (its x): turrets a hundred metres and more across, light having gone that far before it forgets
+            // which way it came, and a lump bulging out lit more than a fold, the look going out of the one and into the other.
+            // Smooth lobes stood as stacked bands in a stroke's light from the side, each one's under side a smooth dark oval
+            // (heap23v4/n_far; the low layer's pads, it was found that afternoon, and not a heap's lobes: see formOneNear's
+            // underside), where the photographs' clouds are lumpy all over: not from which way the surface faces, as was first
+            // thought, but from the cloud on the way, the next pad towards the stroke, between each one's under side and it
+            // (heap23ed0, that cloud not counted: nearly no bands; heap23ef0, which way it faces not counted: the bands as they
+            // were); under a flash within cloud mostly from which way it faces. A surface turned side on or away gets FlashLook's z, where it got 0.3, against 1.3 facing
+            // the stroke; one turned away from a flash within cloud its w, where it got 0.3, side on half way between. A flash
+            // within cloud takes the second look too while x is above nothing, for which way the surface faces alone (the cloud on
+            // it not counted): its heaps' lobes stood as the same bands (heap23v4/n_cloud's first flash).)
+            // (What it costs: the frames of a flash some 1.5 to 2 ms more at 1920 x 1080, a stroke's and a flash's within cloud
+            // alike (10.1 ms against 8.1 unshaded, 9.8 against 8.0; a flash held at its brightest, flashlook.py's n_far view,
+            // tools/dev/scratch-2026-11-23-pc/flashcost.py); counted over three looks a flash within cloud cost 1.65 ms more
+            // than over one. With no flash the code is passed over.)
+            float heapF = abs(_CloudForm.z - 31.0) < 0.5 ? 1.0 : heapsHere > -1e8 && abs(_CloudForm.z - 30.0) >= 0.5 ? smoothstep(-60.0, 0.0, heapsHere) : 0.0;
+            if (_CloudFlashA.w + _CloudFlashB.w > 0.0)
+            {
+                if (heapF <= 0.0 || _CloudFlashShade.x <= 0.0) here += flashLight(p, _CloudFlashTint.w);
+                else
+                {
+                    vec4 fShade = _CloudFlashShade, fLook = _CloudFlashLook;
+                    float spreadF = max(_CloudFlashTint.w, 1.0), flashOn = 0.0;
+                    stormLod = lod;
+                    for (int nF = 0; nF < 2; nF++)
+                    {
+                        vec4 oneF = nF == 0 ? _CloudFlashA : _CloudFlashB;
+                        if (oneF.w <= 0.0) continue;
+                        // (the way to the flash: to its place, or for a stroke to the nearest point of its channel, as flashNear has it)
+                        vec3 fromF = _CloudCam.xyz + oneF.xyz, offF = p - fromF;
+                        float downF = nF == 0 ? _CloudFlashDown.x : _CloudFlashDown.y;
+                        if (downF > 0.0) { vec3 upF = fromF / max(length(fromF), 1.0); offF -= upF * clamp(dot(offF, upF), -downF, 0.0); }
+                        // (a flash within cloud, with no channel below it: the first look alone, see above; trial 32 as a stroke)
+                        bool withinF = downF <= 0.0 && abs(_CloudForm.z - 32.0) >= 0.5;
+                        float distF = length(offF);
+                        vec3 wayF = -offF / max(distF, 1e-3);
+                        vec3 wayFixedF = vec3(dot(wayF, _CloudFixedX.xyz), dot(wayF, _CloudFixedY.xyz), dot(wayF, _CloudFixedZ.xyz));
+                        float tauF = 0.0, facesF = 2.0, doneF = 0.0, stretchF = 40.0, turretsF = 2.0;
+                        formWay = wayFixedF;
+                        for (int kF = 0; kF < 3; kF++)
+                        {
+                            float lenF = withinF ? stretchF : min(stretchF, distF - doneF);
+                            if (lenF < 1.0 || tauF * sigmaScale > 30.0 || (withinF && (kF > 1 || (kF > 0 && fLook.x <= 0.0)))) break;
+                            float atF = doneF + 0.5 * lenF;
+                            vec3 lpF = p + wayF * atF;
+                            billowLight = FORM_TWO > 0.5 && kF >= 2 ? 3.0 : 0.0;
+                            float gotF = cloudAt(q + wayFixedF * (atF / _CloudNoise.w), lpF, length(lpF) - R, wa, wb, wc, wm, kF < 2 && fine, kF == 0 ? lod : lod + 0.5);
+                            float inF = heapsInside;
+                            if (!withinF || kF == 0) tauF += lenF * (inF > -1e8 ? clamp(0.5 + inF / lenF, 0.0, 1.0) * max(gotF, 0.8 * heapsBody.y) : gotF);
+                            if (kF < 2 && insideHere > -1e8 && inF > -1e8)
+                            {
+                                float faceF = clamp((insideHere - inF) / max(atF, 4.0), -1.0, 1.0);
+                                if (kF == 1) turretsF = faceF;
+                                else
+                                {
+                                    facesF = faceF;
+                                    if (smoothHere > -1e8 && heapsSmooth > -1e8) facesF = mix(clamp((smoothHere - heapsSmooth) / max(atF, 4.0), -1.0, 1.0), facesF, fLook.y);
+                                }
+                            }
+                            doneF += lenF; stretchF *= 2.5;
+                        }
+                        if (facesF < 1.5 && turretsF < 1.5) facesF = mix(facesF, turretsF, fLook.x);
+                        float xF = tauF * sigmaScale, kx = xF * fShade.y;
+                        float skinF = facesF > 1.5 ? 0.0 : exp(-max(insideHere, 0.0) * bodyHere.y / 30.0);
+                        float facedF = withinF ? mix(fLook.w, 1.3, 0.5 + 0.5 * clamp(facesF, -1.0, 1.0)) : mix(fLook.z, 1.3, clamp(facesF, 0.0, 1.0));
+                        float manyF = (0.35 * exp(-kx * 0.35) + 0.3 * exp(-kx * 0.12) + 0.35 / (1.0 + 0.11 * kx)) * mix(1.0, facedF, skinF);
+                        float cosF = dot(dir, wayF);
+                        float straightF = withinF ? 0.0 : exp(-xF * 0.15) * min(4.0 * PI * (0.73 * phase(cosF, 0.86) + 0.27 * phase(cosF, -0.22)), 12.0);
+                        flashOn += oneF.w / (1.0 + distF * distF / (spreadF * spreadF)) * (manyF + fShade.z * straightF) * (withinF ? fShade.w : fShade.x);
+                    }
+                    formWay = dirFixed; billowLight = 0.0; stormLod = 100.0;
+                    vec3 shadedF = _CloudFlashTint.rgb * flashOn;
+                    here += heapF < 1.0 ? mix(flashLight(p, _CloudFlashTint.w), shadedF, heapF) : shadedF;
+                }
+            }
             lastHere = here; inCloud = true;
             // ---- what this step adds, and how much of what lies beyond it still shows (taken exactly over the step)
             float pass = exp(-sigma * dt);
@@ -4805,14 +5174,37 @@ void main()
             vec4 s = textureLod(_CloudShape, streak, 1.0);
             vec3 d = textureLod(_CloudDetail, q * 3.0 + vec3(0.0, 0.0, _CloudDrift.w * 0.3), 1.0).rgb;
             float amount = clamp(cb.g * _CloudShell.w, 0.0, 1.0);
-            float wisp = clamp(remap(s.g * 0.6 + s.b * 0.4, 1.0 - amount * 0.8, 1.0, 0.0, 1.0), 0.0, 1.0);
+            // (By _CloudCirrus.z the pattern the noise's own Perlin, the cells it was swelled by taken back out (as a low base's
+            // blotches by _CloudBlotch.w), its middle nine tenths, 0.38 to 0.62, spread over nought to one as the cells' are: at a
+            // little cover only the tips of the cells' cones are left, each a smooth blob with a crisp rim.)
+            float pattern = s.g * 0.6 + s.b * 0.4;
+            for (int once = _CloudCirrus.z > 0.0 ? 0 : 1; once < 1; once++)
+                pattern = mix(pattern, clamp((clamp((s.r - s.g) / max(1.0 - s.g, 0.05), 0.0, 1.0) - 0.38) / 0.24, 0.0, 1.0), clamp(_CloudCirrus.z, 0.0, 1.0));
+            float wisp = clamp(remap(pattern, 1.0 - amount * 0.8, 1.0, 0.0, 1.0), 0.0, 1.0);
             wisp = clamp(wisp - (1.0 - d.g) * 0.35, 0.0, 1.0);
             float slant = abs(dot(normalize(p), dir));
+            // (And by _CloudCirrus.x combed into strands (2026-11-24, 07:3x). Real cirrus is fibres and hooks with the sky's blue
+            // between them (the Franklin Farm photograph); ours, under the held cumulus sky's fifth of
+            // high cloud, smooth white blobs a kilometre or two wide and several long, the tips of the cells' cones drawn out along
+            // the wind: likeliest tr2411's smooth eggs over the storm, their fringe of upright streaks the same drawn-out pattern seen
+            // down the wind (eggs2x.jpg; eggs_id.py to tell). The noise's Perlin read four times finer across the wind than the
+            // pattern and thirty-three times longer along it, strands 100 to 500 m wide and kilometres long, and the wisp kept where
+            // they are; where a pixel covers more than four of their texels, going over to the share they keep on the whole, so
+            // that they do not shimmer far off.)
+            for (int once = _CloudCirrus.x > 0.0 ? 0 : 1; once < 1; once++)
+            {
+                float footprint = tc * 2.0 * length(_CloudRight.xyz) / max(_CloudHigh.w, 1.0) / max(slant, 0.08);
+                float lodF = clamp(log2(max(footprint, 1.0) / 17.6), 0.0, 6.0);
+                vec4 fib = textureLod(_CloudShape, (q - _CloudAlong.xyz * dot(q, _CloudAlong.xyz) * 0.97) * 4.0 + vec3(0.31, 0.07, 0.53), lodF);
+                float strands = mix(smoothstep(0.45, 0.6, clamp((fib.r - fib.g) / max(1.0 - fib.g, 0.05), 0.0, 1.0)), 0.35, smoothstep(2.0, 4.5, lodF));
+                wisp *= mix(1.0, strands, clamp(_CloudCirrus.x, 0.0, 1.0));
+            }
             // (The veil, cirrostratus: where the high cloud covers most of the sky there is, under the wisps, a thin even
             // sheet of ice from horizon to horizon, through which the sun still casts shadows. It is what comes a day
             // ahead of rain, and it is where the sun's ring is seen.)
             float veil = smoothstep(0.5, 0.9, amount) * (0.55 + 0.45 * s.r);
-            float ice = (wisp * _CloudGround.w * 0.004 + veil * 0.22) / max(slant, 0.08);
+            // (the wisps' ice by _CloudCirrus.y as thick as built, 1 when nought)
+            float ice = (wisp * _CloudGround.w * 0.004 * (_CloudCirrus.y > 0.0 ? _CloudCirrus.y : 1.0) + veil * 0.22) / max(slant, 0.08);
             float alpha = 1.0 - exp(-ice);
             if (alpha > 0.002)
             {

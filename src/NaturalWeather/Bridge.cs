@@ -31,6 +31,16 @@ namespace NaturalWeather
             return (Vector3d)Aero.Pushing(v);
         }
 
+        /// <summary>The wind a craft will meet at a place, height and time: east, north and up, m/s, without the gusts (zero where wind does not move craft). For landings worked out ahead.</summary>
+        public static Vector3d Ahead(CelestialBody body, double latitude, double longitude, double altitude, double ut)
+        {
+            if (!Aero.Pushes(body) || altitude > body.atmosphereDepth) return Vector3d.zero;
+            double ground = 0;
+            try { if (body.pqsController != null) ground = body.pqsController.GetSurfaceHeight(body.GetRelSurfaceNVector(latitude, longitude)) - body.Radius; } catch (Exception) { }
+            if (body.ocean && ground < 0) ground = 0;
+            return (Vector3d)Provider.Local(World.Of(body), latitude, longitude, altitude, (float)Math.Max(0, altitude - ground), ut, false);
+        }
+
         /// <summary>Everything, for the bridge's "weather" call.</summary>
         public static Dictionary<string, object> Report(Vessel vessel)
         {

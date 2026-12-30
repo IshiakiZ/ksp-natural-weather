@@ -62,7 +62,7 @@ namespace NaturalWeather
             Weather.Page.Keep("cityweather", null);
             Overrides.City = null;
             Model.Forget();
-            Words = name.Length > 0 ? "Looking for " + name + "..." : "";
+            Words = name.Length > 0 ? "Searching..." : "";
             nextFetch = 0f;
         }
 
@@ -86,11 +86,11 @@ namespace NaturalWeather
                     req.timeout = 15;
                     yield return req.SendWebRequest();
                     if (asked != Typed) { busy = false; nextFetch = 0f; yield break; }
-                    if (req.isNetworkError || req.isHttpError) { Words = "Could not reach Open-Meteo to find " + asked + " (" + req.error + "); trying again in five minutes."; busy = false; yield break; }
+                    if (req.isNetworkError || req.isHttpError) { Words = "No connection (" + req.error + ")"; busy = false; yield break; }
                     string text = req.downloadHandler.text;
                     if (!Number(text, "latitude", out lat) || !Number(text, "longitude", out lon))
                     {
-                        Words = "Open-Meteo knows no city called \"" + asked + "\". Try its name in English, or a nearby larger town.";
+                        Words = "Not found";
                         nextFetch = float.MaxValue; busy = false; yield break;
                     }
                     string name = Text(text, "name") ?? asked, country = Text(text, "country") ?? "";
@@ -105,10 +105,10 @@ namespace NaturalWeather
                 req.timeout = 15;
                 yield return req.SendWebRequest();
                 if (asked != Typed) { busy = false; nextFetch = 0f; yield break; }
-                if (req.isNetworkError || req.isHttpError) { Words = "Could not fetch " + Place + "'s weather (" + req.error + "); trying again in five minutes." + (Overrides.City != null ? " The last weather fetched is used meanwhile." : ""); busy = false; yield break; }
+                if (req.isNetworkError || req.isHttpError) { Words = "No connection (" + req.error + ")"; busy = false; yield break; }
                 string text = req.downloadHandler.text;
                 CityWeather got = Parse(text);
-                if (got == null) { Words = "Open-Meteo's answer for " + Place + " could not be read; trying again in five minutes."; busy = false; yield break; }
+                if (got == null) { Words = "Couldn't read the weather for " + Place; busy = false; yield break; }
                 got.Name = Place; got.Latitude = lat; got.Longitude = lon; got.Fetched = DateTime.UtcNow;
                 Overrides.City = got;
                 Model.Forget();
@@ -125,7 +125,7 @@ namespace NaturalWeather
         {
             double minutes = (DateTime.UtcNow - c.Fetched).TotalMinutes;
             string when = minutes < 1.5 ? "just now" : minutes < 90 ? Math.Round(minutes) + " minutes ago" : minutes < 60 * 36 ? Math.Round(minutes / 60.0) + " hours ago" : "days ago";
-            return c.Name + ": " + c.Words() + " (fetched " + when + ").";
+            return c.Name + ": " + c.Words() + " (" + when + ")";
         }
 
         /// <summary>The figures out of Open-Meteo's answer, from its "current" part.</summary>

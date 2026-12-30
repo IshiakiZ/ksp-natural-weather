@@ -31,7 +31,15 @@ uniform vec4 _CloudPrevUp;   // up over the tangent of half the height of view
 uniform vec4 _CloudPrevAhead; // the way it looked
 uniform vec4 _CloudJitter;   // xy: how far this frame's lines of sight were moved off the middles of the walk's pixels (in widths and heights of the picture); z: 1 if what is kept from frame to frame has more dots than the walk's picture
 uniform vec4 _CloudKeep;     // (the far camera's: see where its pixels are kept) x: how many of its own lines a kept pixel holds at most, read at the middle of last frame's pixel; y: read half a pixel or more between them; z: how many lines the walk's lines round it, spread, count for where nothing kept can be used; w: how far past what this frame's lines round a pixel saw what is kept may stand, in shares of their spread. Nought: the near camera's, taken together as until 2026-10-26
-uniform vec4 _CloudForm;     // z: (development builds) the trial (Clouds.Try2): 23, what is kept read by Catmull and Rom's curve; 26, how many lines each kept pixel holds, shown as grey
+uniform vec4 _CloudForm;     // z: (development builds) the trial (Clouds.Try2): 23, what is kept read by Catmull and Rom's curve; 26, how many lines each kept pixel holds, shown as grey; 28, what is kept not lit anew by a flash (as until 2026-11-22); 29, lit anew only within the least and most of the lines round it (as first written)
+uniform vec4 _CloudCam;      // xyz: the camera, from the planet's centre (m, the scene's axes)
+uniform vec4 _CloudFlashA;   // (as clouds.glsl's) xyz: a flash of lightning, from the camera (m, the scene's axes); w: its brightness (0: none)
+uniform vec4 _CloudFlashB;
+uniform vec4 _CloudFlashTint; // rgb: the flash's colour; w: how far its light spreads in cloud (m)
+uniform vec4 _CloudFlashDown; // x, y: how far flash A's and B's channel runs on below its place, to the ground (m; 0: a flash within cloud)
+uniform vec4 _CloudFlashWasA; // the two flashes as they were last frame, from this frame's camera (Clouds.cs)
+uniform vec4 _CloudFlashWasB;
+uniform vec4 _CloudFlashWas;  // x, y: how far last frame's channels ran on below their places; z: how far last frame's light spread in cloud
 uniform vec4 _CloudHeld;       // (the far camera's) xy: the screen's kept size (pixels); z: kept pixels a dot of the walk is each way; w: 0 to keep, 1 to keep on a frame what is kept is held anew, 2 to lay it on the screen's grid
 uniform vec4 _CloudHeldRight;  // what is kept is held to (the planet's axes): right over the tangent of half its width of view
 uniform vec4 _CloudHeldUp;     // up over the tangent of half its height of view
@@ -77,6 +85,28 @@ vec4 keptAt(vec2 uv, float a, bool hold)
 vec4 keptNearest(vec2 at, vec2 size)
 {
     return texelFetch(_CloudHistD, clamp(ivec2(floor(at * size)), ivec2(0), ivec2(size) - 1), 0);
+}
+
+// A flash of lightning's light at a place (from the planet's centre, the scene's axes), as a share of its brightness: as clouds.glsl's
+// walk lights the cloud with it (its flashNear, the same).
+float flashNear(vec3 p, vec3 at, float down, float spread)
+{
+    vec3 f = p - at;
+    if (down > 0.0)
+    {
+        vec3 up = at / max(length(at), 1.0);
+        f -= up * clamp(dot(f, up), -down, 0.0);
+    }
+    return 1.0 / (1.0 + dot(f, f) / (spread * spread));
+}
+
+// And the two flashes' together (a, b: each from the camera, w its brightness; down, each channel's run below its place).
+float flashesAt(vec3 p, vec4 a, vec4 b, vec2 down, float spread)
+{
+    float sum = 0.0;
+    if (a.w > 0.0) sum += a.w * flashNear(p, _CloudCam.xyz + a.xyz, down.x, spread);
+    if (b.w > 0.0) sum += b.w * flashNear(p, _CloudCam.xyz + b.xyz, down.y, spread);
+    return sum;
 }
 
 vec4 toYCoCg(vec4 c) { return vec4(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b, c.a); }
@@ -329,6 +359,10 @@ void main()
     float heldNear = 1.0 / (heldD > 0.0 ? heldD : 30000.0);
     vec4 lo = vec4(1e9), hi = vec4(-1e9), mean = vec4(0.0);
     float gLo = 1e9, gHi = -1e9, count = 0.0;
+    // (and, of those lines with cloud enough on them, the least and most light for their cloud: colour over how much they hide;
+    // and that light of them all spread, each by how near it went and how much it hides)
+    vec3 uLo = vec3(1e9), uHi = vec3(-1e9), uSum = vec3(0.0);
+    float uN = 0.0, uW = 0.0, dLo = 1e9, dHi = 0.0, dSum = 0.0, dW = 0.0;      // (and how far off their cloud is: the least, the most, and the mean of it)
     for (int j = -1; j <= 1; j++)
         for (int i = -1; i <= 1; i++)
         {
@@ -347,6 +381,10 @@ void main()
                 vec4 yc = toYCoCg(c);
                 lo = min(lo, yc); hi = max(hi, yc); mean += yc;
                 gLo = min(gLo, dg.g); gHi = max(gHi, dg.g); count += 1.0;
+                float hides = 1.0 - c.a;
+                if (hides > 0.15) { vec3 u = max(c.rgb, vec3(0.0)) / hides; uLo = min(uLo, u); uHi = max(uHi, u); uN += 1.0; }
+                uSum += max(c.rgb, vec3(0.0)) * w; uW += max(hides, 0.0) * w;
+                if (dist > 0.0 && hides > 0.01) { dLo = min(dLo, dist); dHi = max(dHi, dist); dSum += dist * hides * w; dW += hides * w; }
             }
         }
     spread /= max(spreadW, 1e-5); spreadG /= max(spreadW, 1e-5);
@@ -365,8 +403,46 @@ void main()
         if (count < 0.5) heldN = 0.0;
         else
         {
+            // (A flash of lightning (2026-11-22): what was kept is lit anew where the flash's light at its cloud has changed since
+            // last frame by much of what it holds. A kept pixel's own line comes once in sixteen frames, and between them it is moved
+            // only as far as the box of this frame's lines round it. Where a heap stands against the sky that box runs from the
+            // sky's dark to the lit cloud's bright, and a kept pixel of the heap's edge, still as dark as the night before the
+            // flash, sat inside it and stayed so: in every flash the lit heap stood in a dark rim of its own edge, in steps of the
+            // walk's dots, with grains in it where a pixel's own line had come (the film ltn22/n_far of 2026-11-22, frames 45 to 50:
+            // the grains a sixteenth more of the rim each frame; and 2026-11-13's page1/n_far, beside Scatterer, EVE and TUFX). So
+            // there its light for its cloud (its colour over how much it hides) is taken anew from this frame's lines round it: as
+            // much of the way to their light spread as the change is of what it holds, and never outside the least and most of
+            // those with cloud on them. How much it hides is left as kept: that is the fine edge. (Held only within that least and
+            // most, as first written, each pixel of a heap just lit took the dimmest of its dot's nine lines: the black rim went,
+            // but the heap's outline was lit in steps of the walk's dots (rim22in/n_far_t29 of 2026-11-22, beside Scatterer, EVE
+            // and TUFX): development builds' trial 29.) Only where the change is a twentieth or more of what the place holds, so
+            // that a still sky between flashes, and the day, keep their finest lumps (the box below widens for them).
+            // Development builds' trial 28: not, as until then.)
+            float hidesH = 1.0 - held.a, atD = heldD > 0.0 ? heldD : near;
+            bool first = _CloudForm.z == 29.0;
+            if ((first ? uN > 0.5 : uW > 0.005) && hidesH > 0.02 && atD > 0.0 && _CloudForm.z != 28.0 && (_CloudFlashA.w + _CloudFlashB.w + _CloudFlashWasA.w + _CloudFlashWasB.w) > 0.0)
+            {
+                vec3 place = _CloudCam.xyz + (d.x * _CloudFixedX.xyz + d.y * _CloudFixedY.xyz + d.z * _CloudFixedZ.xyz) * atD;
+                float now = flashesAt(place, _CloudFlashA, _CloudFlashB, _CloudFlashDown.xy, max(_CloudFlashTint.w, 1.0));
+                float was = flashesAt(place, _CloudFlashWasA, _CloudFlashWasB, _CloudFlashWas.xy, max(_CloudFlashWas.z, 1.0));
+                vec3 lum = vec3(0.2126, 0.7152, 0.0722);
+                vec3 u = held.rgb / hidesH;
+                float change = abs(now - was) * dot(_CloudFlashTint.rgb, lum);
+                float g = smoothstep(0.05, 0.25, change / (change + dot(u, lum) + 1e-6));
+                vec3 uS = uSum / max(uW, 1e-5);
+                // (no line round it with much cloud on it, as in a heap's thinnest wisps: their light spread alone, so that those
+                // are lit anew too. The black grains in such wisps through a flash's first frames beside Scatterer, EVE and TUFX
+                // (rim22in/n_far and rim22taa/n_far of 2026-11-22, frames 45 to 50) are not of this: they are Scatterer's temporal
+                // antialiasing, which keeps a history of its own; with it off they went (rim22taa/n_far_notaa), and without
+                // Scatterer there were none (rim22out/n_far).)
+                vec3 lo3 = uN > 0.5 ? uLo : uS, hi3 = uN > 0.5 ? uHi : uS;
+                float toS = first ? 0.0 : g;
+                held.rgb = mix(held.rgb, clamp(u, mix(lo3, uS, toS), mix(hi3, uS, toS)) * hidesH, g);
+            }
             mean /= count;
-            vec4 widen = (hi - lo) * _CloudKeep.w + vec4(vec3(0.03 * max(mean.x, 0.0) + 0.0005), 0.01);
+            // (How much shows through is held the closer the less of it does: under an overcast that lets nothing through, one part in a hundred of a
+            // bright sky behind it is a tenth of what is seen.)
+            vec4 widen = (hi - lo) * _CloudKeep.w + vec4(vec3(0.03 * max(mean.x, 0.0) + 0.0005), min(0.01, 0.2 * max(mean.a, 0.0)));
             lo -= widen; hi += widen;
             vec4 e = toYCoCg(held) - mean;
             vec4 room = mix(mean - lo, hi - mean, step(0.0, e));
@@ -376,6 +452,14 @@ void main()
             held = fromYCoCg(mean + e * s);
             held = vec4(max(held.rgb, vec3(0.0)), clamp(held.a, 0.0, 1.0));
             heldG = clamp(heldG, gLo - 0.02, gHi + 0.02);
+            // (And how far off it is, with its light: a pixel whose lines had stopped at the rocket before the camera moved held no cloud and no
+            // distance. Its light was put right by the box at once, but it was a cloud at nought metres still, so none of the rain's mist lay before it: the
+            // rocket's pale ghost stood in the overcast over the hangar for seconds: 2026-12-25.)
+            if (dW > 1e-5)
+            {
+                if (heldD <= 0.0) heldD = dSum / dW;
+                else heldD = clamp(heldD, 0.7 * dLo, 1.4 * dHi);
+            }
             // (and trusted the less, the further it had to be moved: a cloud that has changed is taken up the sooner)
             heldN *= mix(0.6, 1.0, smoothstep(0.3, 0.8, s));
         }

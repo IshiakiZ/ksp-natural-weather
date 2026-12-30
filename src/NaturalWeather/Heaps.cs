@@ -39,7 +39,7 @@ namespace NaturalWeather
             CelestialBody body = FlightGlobals.currentMainBody;
             Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
             Body = body;
-            if (want && there && body != null && cam != null && body.atmosphere && !MapView.MapIsEnabled) Choose(body, cam.transform.position);
+            if (want && there && body != null && cam != null && body.atmosphere && !MapView.MapIsEnabled && !Keystone.Weather.Indoors) Choose(body, cam.transform.position);
             if (there)
             {
                 try { Thermals.Hooked(Now.Count > 0, ref hooked); }

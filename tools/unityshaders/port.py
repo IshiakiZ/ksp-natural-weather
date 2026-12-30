@@ -28,7 +28,7 @@ import make_bundle  # noqa: E402  (for each shader's name, textures and how it i
 
 # Where each goes in the Unity project.
 FOLDER = {"volume": "VolumetricExplosions", "enlarge": "VolumetricExplosions", "layers": "VolumetricExplosions", "motion": "VolumetricExplosions", "carry": "VolumetricExplosions", "mark": "VolumetricExplosions", "shock": "VolumetricExplosions", "shadow": "VolumetricExplosions", "sundepth": "VolumetricExplosions", "sprite": "VolumetricExplosions", "lens": "Keystone", "farmotion": "Keystone",
-          "shafts": "NaturalLight", "clean": "NaturalLight", "veil": "NaturalLight", "clouds": "NaturalWeather", "cloudskeep": "NaturalWeather", "cloudsover": "NaturalWeather", "cloudshade": "NaturalWeather", "wet": "NaturalWeather", "snow": "NaturalWeather", "drops": "NaturalWeather",
+          "shafts": "NaturalLight", "clean": "NaturalLight", "veil": "NaturalLight", "skyfill": "NaturalLight", "skyfilllog": "NaturalLight", "clouds": "NaturalWeather", "cloudskeep": "NaturalWeather", "skies": "NaturalWeather", "skiesrare": "NaturalWeather", "skieslight": "NaturalWeather", "skiesrarelight": "NaturalWeather", "skiesscout": "NaturalWeather", "skiestables": "NaturalWeather", "skiesshadow": "NaturalWeather", "skylight": "NaturalWeather", "skiesover": "NaturalWeather", "skieskeep": "NaturalWeather", "cloudsover": "NaturalWeather", "cloudshade": "NaturalWeather", "wet": "NaturalWeather", "snow": "NaturalWeather", "drops": "NaturalWeather",
           "ocean": "NaturalOcean", "oceanfoam": "NaturalOcean", "oceanweed": "NaturalOcean", "oceanunder": "NaturalOcean", "blend": "SmoothRunning", "grade": "CineCamera", "anime": "AnimeLook",
           "fargroundpoints": "FarGround", "fargrounddraw": "FarGround", "fargrounddepth": "FarGround", "fargroundlights": "FarGround", "worm": "RibbonWorm"}
 
@@ -81,7 +81,7 @@ SPECIAL = [
     way = _ShaftStage.x < 2.5 ? -1.0 : _ProjectionParams.x;
 #endif
     vs_TEXCOORD0 = vec2(in_POSITION0.x * 0.5 + 0.5, in_POSITION0.y * way * 0.5 + 0.5);"""),
-    (("clouds", "cloudskeep"), "vertex", "    vs_TEXCOORD0 = in_POSITION0.xy * 0.5 + 0.5;",
+    (("clouds", "cloudskeep", "skies", "skieskeep", "skylight"), "vertex", "    vs_TEXCOORD0 = in_POSITION0.xy * 0.5 + 0.5;",
      """    // (every go of the clouds is drawn into pictures of their own (the noise's slices among them), which lie as every
     // picture does on this system: as for the lens's first go, above)
     float way = 1.0;
@@ -89,7 +89,7 @@ SPECIAL = [
     way = -1.0;
 #endif
     vs_TEXCOORD0 = vec2(in_POSITION0.x * 0.5 + 0.5, in_POSITION0.y * way * 0.5 + 0.5);"""),
-    (("cloudsover", "cloudshade", "veil", "oceanunder", "wet", "snow", "blend", "farmotion", "grade", "anime"), "vertex", "    vs_TEXCOORD0 = in_POSITION0.xy * 0.5 + 0.5;",
+    (("cloudsover", "skiesover", "cloudshade", "veil", "oceanunder", "wet", "snow", "blend", "farmotion", "grade", "anime"), "vertex", "    vs_TEXCOORD0 = in_POSITION0.xy * 0.5 + 0.5;",
      """    // (drawn into whatever the camera is drawing into, which may lie either way: as for the lens's second go, above; Natural
     // Light's veil and the sea's lens in the water the same; and Cinema Camera's look, whose picture came out upside down on
     // Direct3D without it, the camera drawing into a picture of its own there (the PC, 2026-10-20))
@@ -145,7 +145,7 @@ SPECIAL = [
 # its point in the picture, the same on Direct3D as on OpenGL, and is handed on as it comes. (Neither is drawn by a camera's own
 # projection, so _ProjectionParams, which FragCoord goes by, says nothing of them: the white water is worked out before any
 # camera has drawn, with whatever the last one of the frame before left there.)
-OWN = ("clouds", "cloudskeep", "oceanfoam", "fargroundpoints")
+OWN = ("clouds", "cloudskeep", "skies", "skieskeep", "skylight", "oceanfoam", "fargroundpoints")
 
 UNITYCG = """            #include "UnityCG.cginc"
 """
@@ -246,6 +246,10 @@ LEVELLED = """            // (the size of the level asked for, which TextureSize
             int2 TextureSizeAt(TextureCube t, int lod) { uint w, h, n; t.GetDimensions((uint)lod, w, h, n); return int2(w, h); }
 """
 
+# Pictures read through another's sampler, both of them laid and smoothed alike and the other one read wherever the first is (see
+# the pictures' declarations in hlsl(): sixteen samplers a program; the skies' rare walk had seventeen, 2026-12-25).
+THROUGH = {"_SkyIce": "_SkyStir"}
+
 BLEND = {0.0: "Zero", 1.0: "One", 2.0: "DstColor", 3.0: "SrcColor", 5.0: "SrcAlpha", 10.0: "OneMinusSrcAlpha"}
 CULL = {0.0: "Off", 1.0: "Front", 2.0: "Back"}
 ZTEST = {8.0: "Always", 4.0: "LEqual"}
@@ -290,7 +294,7 @@ def scoped_loops(text):
     defined twice (clouds.glsl, 2026-10-15: `for (int k ...)` and after it `float k`). Each loop that declares its counter is put in
     braces of its own, so that the counter ends with it, as in GLSL."""
     out, pos = [], 0
-    pattern = re.compile(r"\[loop\] for \(\s*(?:int|uint|float)\s")
+    pattern = re.compile(r"\[(?:loop|unroll)\] for \(\s*(?:int|uint|float)\s")
     while True:
         found = pattern.search(text, pos)
         if not found:
@@ -306,7 +310,7 @@ def statement_end(text, n):
     """Where the statement that begins at or after text[n] ends: a block, a loop or an if with what it governs, or a plain one."""
     while text[n] in " \t\r\n": n += 1
     if text[n] == "{": return braced(text, n)
-    found = re.match(r"(?:\[loop\]\s*)?(for|while|if)\s*\(", text[n:])
+    found = re.match(r"(?:\[(?:loop|unroll)\]\s*)?(for|while|if)\s*\(", text[n:])
     if not found: return text.index(";", n)
     end = statement_end(text, bracket(text, n + found.end() - 1) + 1)
     if found.group(1) == "if":
@@ -477,9 +481,12 @@ def convert(text, stage, vectors={}, own=False):
     text = re.sub(r"\bgl_FragCoord\b", "IN.pos" if own else "FragCoord(IN.pos)", text)
     text = re.sub(r"\bgl_Position\b", "OUT.pos", text)
     text = re.sub(r"\bSV_Target0\b", "result", text)
-    text = re.sub(r"\bSV_Target1\b", "result1", text)
+    text = re.sub(r"\bSV_Target([1-3])\b", r"result\1", text)
     text = re.sub(r"\bvs_TEXCOORD(\d)\b", ("OUT" if stage == "vertex" else "IN") + r".vs_TEXCOORD\1", text)
     text = re.sub(r"(\n\s*)for \(", r"\1[loop] for (", text)
+    # (a loop whose line says "// unroll" is written out turn by turn: what it reads from lists by its counter is then read from fixed
+    # places, which Direct3D's programs keep in registers; a list read by a changing number lies in memory. skies.glsl, 2026-12-24)
+    text = re.sub(r"\[loop\] for \(([^\n]*?)\s*// unroll\b[^\n]*", r"[unroll] for (\1", text)
     text = scoped_loops(text)
     for left in ("textureLod", "texelFetch", "textureSize", "gl_", "vec2", "vec3", "vec4", "mat2", "mat3", "mat4"):
         if re.search(r"(?<![\w.])" + re.escape(left) + r"\b", uncommented(text)): raise SystemExit("still GLSL after conversion: " + left)
@@ -510,8 +517,9 @@ def stage_of(text):
             # (a cube of six faces, read by a direction: EVE's map of city lights, which Far Ground reads as EVE does. 2026-10-20.)
             found = re.match(r"uniform samplerCube (\w+);", bare)
             if found: textures.append((found.group(1), "Cube", line.split("//", 1)[1].strip() if "//" in line else "")); continue
-            found = re.match(r"uniform (\w+) (\w+);", bare)
-            if found: uniforms.append((found.group(2), found.group(1), line.split("//", 1)[1].strip() if "//" in line else "")); continue
+            # (a list of them, "uniform vec4 _SkyKinds[64];": its kind goes on as "vec4[64]". Lists are read as they stand, by any number)
+            found = re.match(r"uniform (\w+) (\w+)(\[\d+\])?;", bare)
+            if found: uniforms.append((found.group(2), found.group(1) + (found.group(3) or ""), line.split("//", 1)[1].strip() if "//" in line else "")); continue
             found = re.match(r"(in|out) (\w+) (\w+);", bare)
             if found: (ins if found.group(1) == "in" else outs).append((found.group(3), found.group(2))); continue
             # (an output given its place, for a shader that draws into two pictures at once)
@@ -638,7 +646,8 @@ def program(which, header):
     for stage in (vertex, fragment):
         for name, glsl_type, note in stage["uniforms"]:
             if name in GIVEN or name in seen: continue
-            seen.add(name); declared.append("            %s %s;%s" % (kind(glsl_type), name, "     // " + note if note else ""))
+            plain, many = re.fullmatch(r"(\w+)(\[\d+\])?", glsl_type).groups()
+            seen.add(name); declared.append("            %s %s%s;%s" % (kind(plain), name, many or "", "     // " + note if note else ""))
     textures = []
     # (A picture named as another with "Was" after it, the same thing a moment before, is read through that other's sampler:
     # Direct3D gives a pixel program sixteen samplers, and volume.glsl, with the grid before's pictures beside the grid's own
@@ -648,9 +657,10 @@ def program(which, header):
         for name, dims, note in stage["textures"]:
             if name in seen: continue
             shape = dims if dims in ("2DArray", "Cube") else "%dD" % dims
-            if name.endswith("Was") and name[:-3] in every:
+            through = name[:-3] if name.endswith("Was") else THROUGH.get(name)
+            if through in every:
                 seen.add(name); textures.append("            Texture%s %s;%s" % (shape, name, "     // " + note if note else ""))
-                textures.append("            #define sampler%s sampler%s" % (name, name[:-3]))
+                textures.append("            #define sampler%s sampler%s" % (name, through))
                 continue
             seen.add(name); textures.append("            Texture%s %s; SamplerState sampler%s;%s" % (shape, name, name, "     // " + note if note else ""))
     statics = ["            static %s %s;" % (kind(t), n) for n, t in fragment["statics"] + vertex["statics"]]
@@ -686,12 +696,14 @@ def program(which, header):
         out.append(indented(helpers.replace("PIXEL_PLACE", "fragPos" if own else "FragCoord(fragPos)"), "            ") + "\n")
     if any(name == "SV_Target1" for name, _ in fragment["outs"]):
         # (a second picture drawn into at the same time: see volume.glsl's SV_Target1)
-        out.append("            struct both\n            {\n                float4 result : SV_Target0;\n                float4 result1 : SV_Target1;\n            };\n")
-        out.append("            both Both(float4 a, float4 b) { both o; o.result = a; o.result1 = b; return o; }\n")
-        out.append("            both frag(v2f IN)\n            {\n                float4 result = float4(0.0, 0.0, 0.0, 0.0);\n                float4 result1 = float4(0.0, 0.0, 0.0, 0.0);")
+        # (and a third, and a fourth: skies.glsl's shadow, SV_Target2, and what the first half of its walk hands to the second)
+        many = max(int(name[-1]) for name, _ in fragment["outs"]) + 1; names = ["result"] + ["result%d" % n for n in range(1, many)]; all_ = ", ".join(names)
+        out.append("            struct both\n            {\n%s            };\n" % "".join("                float4 %s : SV_Target%d;\n" % (r, n) for n, r in enumerate(names)))
+        out.append("            both Both(%s) { both o;%s return o; }\n" % (", ".join("float4 %s" % "abcd"[n] for n in range(many)), "".join(" o.%s = %s;" % (r, "abcd"[n]) for n, r in enumerate(names))))
+        out.append("            both frag(v2f IN)\n            {\n%s" % "\n".join("                float4 %s = float4(0.0, 0.0, 0.0, 0.0);" % r for r in names))
         if placed: out.append("                fragPos = IN.pos;")
-        out.append(indented(re.sub(r"\breturn;", "return Both(result, result1);", convert(fragment["main"], "fragment", outside, own)), "            "))
-        out.append("                return Both(result, result1);\n            }")
+        out.append(indented(re.sub(r"\breturn;", "return Both(%s);" % all_, convert(fragment["main"], "fragment", outside, own)), "            "))
+        out.append("                return Both(%s);\n            }" % all_)
     else:
         facing = ", bool isFront : SV_IsFrontFace" if re.search(r"\bgl_FrontFacing\b", uncommented(fragment["main"] + fragment["helpers"])) else ""
         # (a program that writes its own depth, as drops.glsl does, gives it as a second output: SV_Depth)
@@ -716,14 +728,14 @@ def hlsl(which):
 def port(which):
     spec = make_bundle.SHADERS[which]
     properties = ["        %s (\"%s\", %s) = \"\" {}" % (name, name[1:], "3D" if dims == 3 else "2DArray" if dims == 5 else "Cube" if dims == 4 else "2D") for name, dims in spec["textures"][:-spec.get("given", 1)]]
-    source, dest = spec.get("blend", (1.0, 10.0))
+    source, dest, how = (*spec.get("blend", (1.0, 10.0)), 0.0)[:3]
     body, clash = program(which, UNITYCG)
 
     out = []
     out.append("// %s: made from tools/shaderpack/%s by tools/unityshaders/port.py. Do not edit: edit the GLSL and run that again." % (spec["name"], spec["code"]))
     out.append("Shader \"%s\"\n{\n    Properties\n    {\n%s\n    }\n    SubShader\n    {" % (spec["name"], "\n".join(properties)))
     out.append("        Tags { \"Queue\" = \"Transparent\" \"RenderType\" = \"Transparent\" \"IgnoreProjector\" = \"True\" }\n        Pass\n        {")
-    out.append("            Blend %s %s\n            ZWrite %s\n            ZTest %s\n            Cull %s\n" % (BLEND[source], BLEND[dest], "On" if spec.get("zwrite", 0.0) else "Off", ZTEST[spec.get("ztest", 8.0)], CULL[spec.get("cull", 1.0)]))
+    out.append("            Blend %s %s\n%s            ZWrite %s\n            ZTest %s\n            Cull %s\n" % (BLEND[source], BLEND[dest], {0.0: "", 3.0: "            BlendOp Min\n", 4.0: "            BlendOp Max\n"}[how], "On" if spec.get("zwrite", 0.0) else "Off", ZTEST[spec.get("ztest", 8.0)], CULL[spec.get("cull", 1.0)]))
     out.append("            CGPROGRAM\n            #pragma vertex vert\n            #pragma fragment frag\n            #pragma target 4.5\n            #pragma only_renderers d3d11 glcore metal vulkan")
     out += body
     out.append("            ENDCG\n        }\n    }\n}")

@@ -27,6 +27,8 @@ namespace NaturalWeather
         static Transform seenUnder;
         // (EVE's cloud shadows' own materials, with the strength each had: put to nothing while its clouds are hidden, see Quiet)
         static readonly Dictionary<Material, float> shadowsKept = new Dictionary<Material, float>();
+        // (its clouds' shadows on the small world of the map view and from far off are laid by a projector, which is no renderer: they lay on the seas without a cloud over them, 2026-12-29)
+        static readonly List<Projector> projectors = new List<Projector>();
         static readonly int idShadowFactor = Shader.PropertyToID("_ShadowFactor");
 
         public static int Count => hidden.Count + puffs.Count + his.Count;
@@ -82,6 +84,12 @@ namespace NaturalWeather
                 hidden.Add(r);
                 if (m.shader.name.IndexOf("CloudShadow", StringComparison.Ordinal) >= 0 && !shadowsKept.ContainsKey(m)) shadowsKept[m] = m.GetFloat(idShadowFactor);
             }
+            foreach (Projector p in UnityEngine.Object.FindObjectsOfType<Projector>())
+                if (p != null && p.material != null && p.material.shader != null && p.material.shader.name.IndexOf("CloudShadow", StringComparison.Ordinal) >= 0 && (Under(p.transform, name) || OnlyOn(p, body)))
+                {
+                    if (!projectors.Contains(p)) projectors.Add(p);
+                    if (p.material.HasProperty(idShadowFactor) && !shadowsKept.ContainsKey(p.material)) shadowsKept[p.material] = p.material.GetFloat(idShadowFactor);
+                }
             int hisBefore = his.Count;
             HideHis(body);
             HideHisWet();
@@ -106,6 +114,7 @@ namespace NaturalWeather
         static void Quiet()
         {
             foreach (KeyValuePair<Material, float> k in shadowsKept) if (k.Key != null) k.Key.SetFloat(idShadowFactor, 0f);
+            foreach (Projector p in projectors) if (p != null && p.enabled) p.enabled = false;
         }
 
         // EVE's puffs (its CloudsVolume): for each of the world's layers that has them, a holder named "CloudsVolume" hung straight
@@ -362,8 +371,18 @@ namespace NaturalWeather
         }
 #endif
 
+        // (A projector hangs by itself in the scene, not always under its world: known by where it stands, within some radii of the world as the map has it)
+        static bool OnlyOn(Projector p, CelestialBody body)
+        {
+            if (body.scaledBody == null) return false;
+            float radius = (float)(body.Radius / ScaledSpace.ScaleFactor);
+            return (p.transform.position - body.scaledBody.transform.position).magnitude < 5f * radius && Mathf.Abs(p.orthographicSize - 2f * radius) < 1.5f * radius;
+        }
+
         public static void Show()
         {
+            foreach (Projector p in projectors) if (p != null) p.enabled = true;
+            projectors.Clear();
             foreach (Renderer r in hidden) if (r != null) r.forceRenderingOff = false;
             hidden.Clear();
             foreach (KeyValuePair<Material, float> k in shadowsKept) if (k.Key != null) k.Key.SetFloat(idShadowFactor, k.Value);
@@ -380,6 +399,76 @@ namespace NaturalWeather
         {
             wetQuiet = false;
             Show();
+        }
+    }
+
+    /// <summary>
+    /// (Since 2026-11-23, not yet released.) Blackrack's falling rain and snow held off while the camera looks at a set of a mod's
+    /// own and not at the world (Keystone.Weather.Indoors: one of Photo Studio's studios put up round a craft in flight), as this
+    /// weather's own rain is: his field of drops goes with the camera wherever it is, and in a storm would streak across the white
+    /// studio. Each of his fields is a thing drawn with nothing to see, which hands the field itself to each camera about to draw it
+    /// (his ParticleField's FieldUpdater, on "ParticleFieldHolder"), and the field's drops beside it ("ParticleFieldRenderer"): both
+    /// are hidden while the set stands, and shown again the frame after it is taken down. (Written from his code, and not yet seen
+    /// in a game with his clouds: the PC's test copy has the public EVE, which has no rain. The streaks first seen in the studio
+    /// there, 2026-11-23, were this mod's own rain, from a second copy of it left running beside the development copy by a swap.)
+    /// </summary>
+    static class HisRainIndoors
+    {
+        static readonly List<Renderer> held = new List<Renderer>();
+        static float lookedAt = -100f;
+        static bool was, sought;
+        static Type fieldUpdater;
+
+        public static void Keep(bool indoors)
+        {
+            if (indoors)
+            {
+                // (his type looked up once: where his clouds are not installed there is nothing to look for)
+                if (!sought) { sought = true; fieldUpdater = Find("Atmosphere.ParticleField+FieldUpdater"); }
+                // (looked for as the set goes up, and twice a second while it stands: his fields are made, shown and hidden as a
+                // world's weather comes and goes)
+                if (fieldUpdater != null && (!was || Time.unscaledTime - lookedAt > 0.5f))
+                {
+                    lookedAt = Time.unscaledTime;
+                    foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(fieldUpdater))
+                    {
+                        var b = o as Component;
+                        if (b == null) continue;
+                        Hide(b.GetComponent<Renderer>());
+                        Transform under = b.transform.parent;
+                        if (under == null) continue;
+                        for (int i = 0; i < under.childCount; i++)
+                        {
+                            Transform t = under.GetChild(i);
+                            if (t.name == "ParticleFieldRenderer") Hide(t.GetComponent<Renderer>());
+                        }
+                    }
+                }
+            }
+            else if (held.Count > 0)
+            {
+                foreach (Renderer r in held) if (r != null) r.enabled = true;
+                held.Clear();
+            }
+            was = indoors;
+        }
+
+        static void Hide(Renderer r)
+        {
+            if (r == null || !r.enabled) return;
+            r.enabled = false;
+            held.Add(r);
+        }
+
+        static Type Find(string name)
+        {
+            foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type t = null;
+                try { t = a.GetType(name, false); } catch (Exception) { }
+                if (t != null) return t;
+            }
+            return null;
         }
     }
 }

@@ -27,9 +27,14 @@ namespace NaturalWeather
 
         public static void Toggle()
         {
-            if (sheet == null) { sheet = new Sheet("Weather centre", 930f, 690f, Draw) { Shade = 0.88f }; sheet.Closed += Shut; }
+            if (sheet == null) { sheet = new Sheet("Weather center", 930f, 690f, Draw) { Shade = 0.88f }; sheet.Closed += Shut; }
             sheet.Open = !sheet.Open;
         }
+
+#if DEV
+        /// <summary>(Development builds: one of its pages shown, 0 to 4.)</summary>
+        public static string Page(string which) { tab = Mathf.Clamp(int.Parse(which), 0, Tabs.Length - 1); if (!Open) Toggle(); return Tabs[tab]; }
+#endif
 
         static void Shut()
         {
@@ -69,7 +74,7 @@ namespace NaturalWeather
             GUILayout.EndHorizontal();
             if (!WeatherDriver.Place(out CelestialBody body, out double lat, out double lon, out double alt, out float agl) || !body.atmosphere || !Weather.On || !Model.Allowed(body))
             {
-                GUILayout.Label(body != null && !body.atmosphere ? "No air here, so no weather: " + body.bodyName + "." : Weather.Status, Host.Rich);
+                GUILayout.Label(body != null && !body.atmosphere ? "No air here" : Weather.Status, Host.Rich);
                 return;
             }
             World w = World.Of(body);
@@ -90,7 +95,7 @@ namespace NaturalWeather
         {
             bool flight = HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel != null;
             string station = Synoptic.Station(w, lat, lon);
-            string what = station == "KKSC" ? "the Kerbal Space Center (KKSC)" : station == "KISL" ? "the Island Airfield (KISL)" : flight ? FlightGlobals.ActiveVessel.GetDisplayName() : "the space centre";
+            string what = station == "KKSC" ? "Kerbal Space Center" : station == "KISL" ? "Island Airfield" : flight ? FlightGlobals.ActiveVessel.GetDisplayName() : "Space center";
             return "<b>" + what + "</b>, " + w.Body.bodyName + ", " + Deg(lat, "N", "S") + " " + Deg(lon, "E", "W") + "  ·  " + KSPUtil.PrintDate(ut, true, false) + "  ·  " + Synoptic.DayTime(ut) + "Z";
         }
 
@@ -134,9 +139,8 @@ namespace NaturalWeather
         static void DrawNow(World w, double lat, double lon, double ut)
         {
             GUILayout.Space(4f);
-            GUILayout.Label("<b>The observation</b> (as an automatic weather station reports it: a METAR)", Host.Rich);
             NowSaid n = now;
-            if (n == null) { GUILayout.Label("Reading the weather...", Host.Small); return; }
+            if (n == null) { GUILayout.Label("Loading...", Host.Small); return; }
             GUILayout.Label("<size=15><color=#bdf2bd>" + n.Metar + "</color></size>", Host.Rich);
             GUILayout.Label(n.Words, Host.Rich);
             if (n.Warnings.Length > 0 || Icing.Report.Length > 0 || Lightning.Report.Length > 0)
@@ -145,14 +149,14 @@ namespace NaturalWeather
                 GUILayout.Label("<b>Warnings</b>", Host.Rich);
                 if (n.Warnings.Length > 0) GUILayout.Label("<color=#ff8a7a>" + n.Warnings + "</color>", Host.Rich);
                 if (Icing.Report.Length > 0) GUILayout.Label("<color=#a8d8ff>" + Icing.Report + "</color>", Host.Rich);
-                if (Lightning.Report.Length > 0) GUILayout.Label("<color=#ffe08a>Lightning: " + Lightning.Report + "</color>", Host.Rich);
+                if (Lightning.Report.Length > 0) GUILayout.Label("<color=#ffe08a>" + Lightning.Report + "</color>", Host.Rich);
             }
             // ---- launch weather (Launch.cs: NASA's rules for a crewed Falcon 9)
             Launch.Verdict v = Launch.Now;
             if (Launch.Where.Length > 0 && v != null && v.Rules.Count > 0)
             {
                 GUILayout.Space(6f);
-                GUILayout.Label("<b>Launch weather</b> at " + Launch.Where + ": " + (v.Go ? "<color=#8fd18f>GO</color>" : "<color=#ff8a7a>NO GO</color> (" + v.First.ToLowerInvariant() + ")"), Host.Rich);
+                GUILayout.Label("<b>Launch weather</b>  " + (v.Go ? "<color=#8fd18f>GO</color>" : "<color=#ff8a7a>NO GO</color> (" + v.First.ToLowerInvariant() + ")"), Host.Rich);
                 foreach (Launch.Rule r in v.Rules)
                 {
                     GUILayout.BeginHorizontal();
@@ -163,7 +167,7 @@ namespace NaturalWeather
                 Launch.Slot[] f = Launch.Forecast;
                 if (f.Length > 0)
                 {
-                    var line = new StringBuilder("The chance of a no go, the next three hours:  ");
+                    var line = new StringBuilder("Chance of no go:  ");
                     for (int k = 0; k < f.Length; k += 2)
                     {
                         double ahead = f[k].Ut - ut;
@@ -173,8 +177,6 @@ namespace NaturalWeather
                     GUILayout.Label(line.ToString(), Host.Small);
                 }
             }
-            GUILayout.Space(8f);
-            GUILayout.Label("<color=#aaaaaa>How to read a METAR: the station (ZZZZ: none, the craft's own reading), the day and time (Z: the world's own clock), the wind (where from, in tens of degrees, and knots; G its gusts), visibility in metres (9999: 10 km or more), the weather (+ heavy, - light; RA rain, SN snow, SH showers, TS thunder, FZ freezing, FG fog, BR mist), the clouds (FEW, SCT, BKN, OVC, their bases in hundreds of feet; CB a thunderstorm's), temperature/dew point (M below zero), Q the pressure in hPa, RMK remarks.</color>", Host.Small);
         }
 
         // ---------------------------------------------------------------- the map
@@ -266,7 +268,7 @@ namespace NaturalWeather
             for (int i = 0; i < Ranges.Length; i++)
                 if (GUILayout.Toggle(range == i, Ranges[i], GUI.skin.button, GUILayout.Width(70f)) && range != i) range = i;
             GUILayout.Space(12f);
-            GUILayout.Label("Satellite:", Host.Small, GUILayout.Width(56f));
+            GUILayout.Label("Satellite", Host.Small, GUILayout.Width(56f));
             if (GUILayout.Toggle(satellite == 1, "Infrared", GUI.skin.button, GUILayout.Width(70f))) satellite = 1;
             if (GUILayout.Toggle(satellite == 2, "Visible", GUI.skin.button, GUILayout.Width(62f))) satellite = 2;
             if (GUILayout.Toggle(satellite == 0, "Off", GUI.skin.button, GUILayout.Width(40f))) satellite = 0;
@@ -274,10 +276,10 @@ namespace NaturalWeather
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             radar = GUILayout.Toggle(radar, "Radar", GUILayout.Width(84f));
-            pressure = GUILayout.Toggle(pressure, "Pressure and fronts", GUILayout.Width(178f));
+            pressure = GUILayout.Toggle(pressure, "Pressure, fronts", GUILayout.Width(150f));
             wind = GUILayout.Toggle(wind, "Wind", GUILayout.Width(76f));
             lightning = GUILayout.Toggle(lightning, "Lightning", GUILayout.Width(108f));
-            paths = GUILayout.Toggle(paths, "Paths and tracks", GUILayout.Width(160f));
+            paths = GUILayout.Toggle(paths, "Storm paths", GUILayout.Width(130f));
             temperature = GUILayout.Toggle(temperature, "Temperature", GUILayout.Width(130f));
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
@@ -321,7 +323,7 @@ namespace NaturalWeather
             if (Mathf.Abs(hours) < 0.01f) return "<b>Now</b>";
             int mins = Mathf.RoundToInt(Mathf.Abs(hours) * 60f);
             string by = (mins >= 60 ? mins / 60 + " h" : "") + (mins % 60 != 0 ? " " + mins % 60 + " min" : "");
-            return hours > 0f ? "<b>" + by.Trim() + " ahead</b> (the forecast)" : "<b>" + by.Trim() + " ago</b>";
+            return hours > 0f ? "<b>" + by.Trim() + " ahead</b>" : "<b>" + by.Trim() + " ago</b>";
         }
 
         static Texture2D white;
@@ -353,11 +355,11 @@ namespace NaturalWeather
                     double d = Model.Distance(w, lat, lon, la, lo);
                     Model.Toward(lat, lon, la, lo, out float te, out float tn);
                     int brg = Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(te, tn) * Mathf.Rad2Deg, 360f));
-                    pointedSaid = "<b>" + Deg(la, "N", "S") + " " + Deg(lo, "E", "W") + "</b>\n" + (d / 1000.0).ToString("F0") + " km at " + brg.ToString("000") + "° from here\n"
-                                  + Words(h) + "\n" + (h.Temperature - 273.15f).ToString("F0") + " °C, " + Synoptic.Pressure(w, la, lo, m.Ut, b).ToString("F0") + " hPa" + (b.Land > 0.5f ? ", over land" : ", over the sea");
+                    pointedSaid = "<b>" + Deg(la, "N", "S") + " " + Deg(lo, "E", "W") + "</b>\n" + (d / 1000.0).ToString("F0") + " km at " + brg.ToString("000") + "°\n"
+                                  + Words(h) + "\n" + (h.Temperature - 273.15f).ToString("F0") + " °C, " + Synoptic.Pressure(w, la, lo, m.Ut, b).ToString("F0") + " hPa" + (b.Land > 0.5f ? ", land" : ", sea");
                 }
             }
-            GUILayout.Label(pointedSaid.Length > 0 ? pointedSaid : "<color=#aaaaaa>Point at the map for the weather there.</color>", Host.Small, GUILayout.Width(side), GUILayout.Height(84f));
+            GUILayout.Label(pointedSaid.Length > 0 ? pointedSaid : "<color=#aaaaaa>Point at the map</color>", Host.Small, GUILayout.Width(side), GUILayout.Height(84f));
         }
 
         /// <summary>A short account of the weather at a place in words (as the mod's page has it).</summary>
@@ -427,7 +429,7 @@ namespace NaturalWeather
             GUILayout.Space(6f);
             if (radar)
             {
-                GUILayout.Label("<b>Radar</b> (dBZ): light to heavy rain, hail at 55+; snow in blues, freezing rain and ice pellets in pinks", Host.Small, GUILayout.Width(side));
+                GUILayout.Label("<b>Radar</b> (dBZ)", Host.Small, GUILayout.Width(side));
                 Rect r = GUILayoutUtility.GetRect(side, 12f, GUILayout.Width(side));
                 float cell = Mathf.Min(20f, side / 15f);
                 if (Event.current.type == EventType.Repaint)
@@ -435,11 +437,10 @@ namespace NaturalWeather
                 Rect t = GUILayoutUtility.GetRect(side, 12f, GUILayout.Width(side));
                 for (int k = 0; k < 15; k += 2) GUI.Label(new Rect(t.x + k * cell, t.y - 2f, 30f, 14f), (5 + k * 5).ToString(), Tag);
             }
-            if (pressure) GUILayout.Label("<b>Pressure</b>: isobars every " + (range >= 2 ? (range == 3 ? "4" : "4") : range == 1 ? "2" : "1") + " hPa (their last two figures), H and L with the centre's pressure. <color=#6f9bff>Cold front</color> (triangles), <color=#ff6655>warm front</color> (half-discs), <color=#c67df2>occluded</color>, <color=#e98ae6>squall line</color> (dashed): the symbols on the side the front is moving to.", Host.Small, GUILayout.Width(side));
-            if (lightning) GUILayout.Label(range >= 2 ? "<b>Lightning</b>: the strikes to the ground of the last 5 minutes, a dot each; <color=#ffffff>white</color> under 2 min, <color=#fff04d>yellow</color> to 5." : "<b>Lightning</b>, the last 20 minutes: + to the ground, · in the cloud; <color=#ffffff>white</color> under 2 min, <color=#fff04d>yellow</color> 5, <color=#ff9a26>orange</color> 10, <color=#f2331a>red</color> 15, <color=#9a1410>dark red</color> 20.", Host.Small, GUILayout.Width(side));
-            if (paths) GUILayout.Label("<b>Paths</b>: <color=#ff8c80>lows</color> and <color=#ffd94d>tropical cyclones</color> from 6 h back (line) to 12 h ahead (dashes; a cyclone's a day), a dot each 3 h. <b>Storm tracks</b> as a radar follows them: the <color=#ffeb73>thunderstorms</color> and <color=#d9ebff>showers</color>, their last hour (dots) and next (ticks each 15 min).", Host.Small, GUILayout.Width(side));
-            if (wind) GUILayout.Label("<b>Wind</b> at 10 m, barbs from where it blows: a short barb 5 knots, a long one 10, a pennant 50.", Host.Small, GUILayout.Width(side));
-            if (m != null && m.Said.Length > 0) GUILayout.Label("<color=#999999>" + m.Said + "</color>", Host.Small, GUILayout.Width(side));
+            if (pressure) GUILayout.Label("<b>Fronts</b>: <color=#6f9bff>cold</color>, <color=#ff6655>warm</color>, <color=#c67df2>occluded</color>, <color=#e98ae6>squall line</color>", Host.Small, GUILayout.Width(side));
+            if (lightning) GUILayout.Label(range >= 2 ? "<b>Lightning</b>, last 5 min" : "<b>Lightning</b>, minutes ago: <color=#ffffff>2</color> <color=#fff04d>5</color> <color=#ff9a26>10</color> <color=#f2331a>15</color> <color=#9a1410>20</color>", Host.Small, GUILayout.Width(side));
+            if (paths) GUILayout.Label("<b>Paths</b>: <color=#ff8c80>lows</color>, <color=#ffd94d>hurricanes</color>, <color=#ffeb73>thunderstorms</color>, <color=#d9ebff>showers</color>", Host.Small, GUILayout.Width(side));
+            if (wind) GUILayout.Label("<b>Wind</b>: short barb 5 kt, long 10, flag 50", Host.Small, GUILayout.Width(side));
         }
     }
 }

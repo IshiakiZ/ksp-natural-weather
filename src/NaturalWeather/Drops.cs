@@ -94,6 +94,9 @@ namespace NaturalWeather
         // ---- the glass: how wet each patch of it is (a running drop wets its track, which dries), and how hard it holds
         const int GridX = 112, GridY = 64;
         readonly float[] wet = new float[GridX * GridY];
+        // (how thick the film is in each patch's tracks, 2026-12-27: 1 right behind a running drop, some sixty thousandths of a millimetre.
+        // It is this that bends light aside (wet.glsl), and it is gone long before the glass is dry: see Step.)
+        readonly float[] film = new float[GridX * GridY];
         readonly float[] hold = new float[GridX * GridY];
         // ---- the mist on the glass (2026-11-05, queue item 20's third gap: research/lens-drops/understand.md): drops too small
         // to draw one by one, a few tenths of a millimetre and less, which together are a grey veil that lowers the picture's
@@ -127,7 +130,12 @@ namespace NaturalWeather
         /// <summary>The hardest jerk back from the glass since the development build's report last read it (m/s^2).</summary>
         internal float FlungMost;
         /// <summary>Something on the glass with no drops: mist, spots, wet tracks, or water condensing (the glass's pass goes on for it).</summary>
-        public bool Lingers => MistMost > 0.003f || spotsMost > 0.02f || tracksMost > 0.02f || Condense > 0f || TracksHeld >= 0f;
+        public bool Lingers => MistMost > 0.003f || spotsMost > 0.02f || tracksMost > 0.05f || Condense > 0f || TracksHeld >= 0f;
+        /// <summary>Mist or dried spots on the glass for wet.glsl to draw (from a little under what it draws, so that it is never
+        /// drawn without the picture's soft copy: Wet.Lay).</summary>
+        public bool Misted => MistMost + 0.3f * spotsMost > 0.0015f;
+        /// <summary>A film in the tracks thick enough for wet.glsl to draw light out across it: it reads that from the picture's soft copy too (2026-12-27; from a little under what it draws).</summary>
+        public bool Filmed => tracksMost > 0.012f;
         /// <summary>Light streaks across the wet tracks drops leave (2026-11-05, wet.glsl); false: none, as until then.</summary>
         public static bool StreaksOn = true;
         /// <summary>(development build) when 0 or more, the glass held wet in tracks so much (by its hold), to see the streaks.</summary>
@@ -175,7 +183,7 @@ namespace NaturalWeather
         /// <summary>Whether any snow or ice was on the glass as last drawn (Draw): wet.glsl then lights it from a soft copy of the picture (Wet).</summary>
         public bool Whitened { get; private set; }
 
-        public void Clear() { count = 0; Array.Clear(wet, 0, wet.Length); Array.Clear(mist, 0, mist.Length); MistMost = 0f; Array.Clear(spots, 0, spots.Length); spotsMost = 0f; }
+        public void Clear() { count = 0; Array.Clear(wet, 0, wet.Length); Array.Clear(film, 0, film.Length); tracksMost = 0f; Array.Clear(mist, 0, mist.Length); MistMost = 0f; Array.Clear(spots, 0, spots.Length); spotsMost = 0f; }
 
         /// <summary>
         /// The glass has just come up out of the water. (`speed`: how fast it left the surface, m/s; `wide`: the picture's
@@ -194,14 +202,14 @@ namespace NaturalWeather
         public void Surfaced(float speed, float wide)
         {
             count = 0;
-            for (int k = 0; k < wet.Length; k++) wet[k] = 1f;
+            for (int k = 0; k < wet.Length; k++) wet[k] = film[k] = 1f;
             Array.Clear(mist, 0, mist.Length);
             Array.Clear(spots, 0, spots.Length);
             float halfX = 0.5f * wide * Tall, halfY = 0.5f * Tall;
             // (water: viscosity 1e-3 Pa s, surface tension 0.072 N/m, capillary length 2.7 mm)
-            float film = 0.94f * 2.7f * Mathf.Pow(1e-3f * Mathf.Clamp(speed, 0.05f, 20f) / 0.072f, 2f / 3f);    // mm
+            float sheet = 0.94f * 2.7f * Mathf.Pow(1e-3f * Mathf.Clamp(speed, 0.05f, 20f) / 0.072f, 2f / 3f);    // mm
             // (what stays on the glass once the sheet has run off it: about a seventh)
-            float left = 0.15f * film * (2f * halfX) * (2f * halfY);                                                // mm^3
+            float left = 0.15f * sheet * (2f * halfX) * (2f * halfY);                                                // mm^3
             while (left > 0f && count < Most)
             {
                 // (the drops a thinning sheet breaks into: a millimetre or so across, a few of them large)
@@ -333,7 +341,7 @@ namespace NaturalWeather
             // (the glass wet all over between the drops: a twentieth of a millimetre of water over it at once wets all of it)
             float wetting = Mathf.Min(20f * water / glassArea, 1f);
             if (wetting > 0.001f)
-                for (int i = 0; i < wet.Length; i++) wet[i] = wet[i] + wetting * (1f - wet[i]);
+                for (int i = 0; i < wet.Length; i++) { wet[i] = wet[i] + wetting * (1f - wet[i]); film[i] = Mathf.Max(film[i], wetting); }
         }
 
         /// <summary>
@@ -452,7 +460,7 @@ namespace NaturalWeather
                     for (int s = 1; s <= steps; s++)
                     {
                         int k = Cell(d.X + stepX * s / steps, d.Y + stepY * s / steps, wide);
-                        wet[k] = 1f;
+                        wet[k] = film[k] = 1f;
                         mist[k] = 0f;
                     }
                     d.X += stepX; d.Y += stepY;
@@ -522,8 +530,21 @@ namespace NaturalWeather
             // ---- the tracks dry (a minute or so)
             float keep = Mathf.Exp(-dt * dries / (40f + 200f * (1f - dry)));
             for (int k = 0; k < wet.Length; k++) wet[k] *= keep;
+            // (and the film in them thins, 2026-12-27. Its weight draws it down the glass and the air dragged past pulls it along, the
+            // thicker the faster: for a film F times sixty thousandths of a millimetre thick, of water (viscosity 1e-3 Pa s), over
+            // thirty millimetres of glass, F falls by 0.04 g F^3 and by the air's drag in pascals times F^2 a second, that drag four
+            // thousandths of the air's own pressure of motion. In still air half is left after four seconds and a seventh after a minute;
+            // at two hundred metres a second a hundredth after one. Taken in one step for the whole frame, so that it holds at any frame time.
+            // Until then the tracks bent light as long as they were wet, four minutes in rain, whatever the air.)
+            float dragged = 0.0024f * Mathf.Max(dense, 0f) * (air.sqrMagnitude + 0.25f * into * into), falls = 0.04f * down.magnitude;
+            float goes = dt * dries * (0.001f + 0.02f * dry);
+            for (int k = 0; k < film.Length; k++)
+            {
+                float f = film[k];
+                if (f > 0f) film[k] = Mathf.Max(f / (1f + dt * (dragged + falls * f) * f) - goes, 0f);
+            }
             // (development build: every track held at so much, to see the streaks they make)
-            if (TracksHeld >= 0f) for (int k = 0; k < wet.Length; k++) wet[k] = Mathf.Max(wet[k], TracksHeld * (0.5f + 0.5f * hold[k]));
+            if (TracksHeld >= 0f) for (int k = 0; k < wet.Length; k++) wet[k] = film[k] = Mathf.Max(film[k], Mathf.Min(TracksHeld * (0.5f + 0.5f * hold[k]), 1f));
 
             // ---- the mist: fine drops landing as the rain lands, the more of them the finer the rain (lambda over about 4, a
             // drizzle, is nearly all fine), so that steady rain covers a patch about a fifth in two minutes and a drizzle near
@@ -540,7 +561,7 @@ namespace NaturalWeather
             for (int k = 0; k < mist.Length; k++) most = Mathf.Max(most, mist[k]);
             MistMost = most;
             float tracks = 0f;
-            for (int k = 0; k < wet.Length; k++) tracks = Mathf.Max(tracks, wet[k]);
+            for (int k = 0; k < film.Length; k++) tracks = Mathf.Max(tracks, film[k]);
             float spotted = 0f;
             if (!SpotsOn) Array.Clear(spots, 0, spots.Length);
             for (int k = 0; k < spots.Length; k++) spotted = Mathf.Max(spotted, spots[k]);
@@ -705,7 +726,7 @@ namespace NaturalWeather
         }
 
         /// <summary>The mist on the glass and the wet tracks drops leave, as a small picture for wet.glsl (_WetMist: red the mist,
-        /// green the tracks, blue the water spots; a patch a point, read smoothly between them), or none where there is next to none of either.</summary>
+        /// green how thick the film in the tracks is, blue the water spots; a patch a point, read smoothly between them), or none where there is next to none of either.</summary>
         public Texture MistPicture()
         {
             if (MistMost < 0.003f && tracksMost < 0.02f && spotsMost < 0.02f) return Texture2D.blackTexture;
@@ -714,7 +735,7 @@ namespace NaturalWeather
             for (int k = 0; k < mist.Length; k++)
             {
                 mistBytes[4 * k] = (byte)Mathf.RoundToInt(255f * mist[k]);
-                mistBytes[4 * k + 1] = (byte)Mathf.RoundToInt(tracksOn * wet[k]);
+                mistBytes[4 * k + 1] = (byte)Mathf.RoundToInt(tracksOn * film[k]);
                 mistBytes[4 * k + 2] = (byte)Mathf.RoundToInt(255f * spots[k]);
                 mistBytes[4 * k + 3] = 255;
             }

@@ -67,6 +67,18 @@ namespace NaturalWeather
                     w.Low = Layer(CloudKind.Stratus, stCover, Mathf.Clamp(stBase, 0f, 6000f), Mathf.Clamp(stTop, stBase + 50f, 8000f));
                     return w;
                 }
+                // ("sc=0.4,1100,2000": a deck of stratocumulus alone at that cover, base and top (m), the same as "st=" for the pads: a
+                // broken deck, which none of the kinds below is, for the low pads joined underneath (Clouds.Deck) seen from above,
+                // 2026-11-24.)
+                string[] sc = held.StartsWith("sc=", StringComparison.Ordinal) ? held.Substring(3).Split(',') : null;
+                if (sc != null && sc.Length >= 3
+                    && float.TryParse(sc[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float scCover)
+                    && float.TryParse(sc[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float scBase)
+                    && float.TryParse(sc[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float scTop))
+                {
+                    w.Low = Layer(CloudKind.Stratocumulus, scCover, Mathf.Clamp(scBase, 0f, 6000f), Mathf.Clamp(scTop, scBase + 50f, 8000f));
+                    return w;
+                }
 #endif
                 switch (held)
                 {

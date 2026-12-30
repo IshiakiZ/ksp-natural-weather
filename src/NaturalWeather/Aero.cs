@@ -22,6 +22,8 @@ namespace NaturalWeather
     static class Aero
     {
         public static string Report = "";
+        /// <summary>What keeps the wind from moving craft, in a few words for the page (nothing when it does).</summary>
+        public static string Trouble = "";
         static bool started;
 
         public static void Start()
@@ -29,9 +31,9 @@ namespace NaturalWeather
             if (started) return;
             started = true;
             Far();
-            if (!HarmonyThere()) { Report = "Wind cannot move craft here: the Harmony mod (HarmonyKSP) is not installed."; Weather.Log(Report); return; }
+            if (!HarmonyThere()) { Trouble = "Wind on craft needs Harmony"; Report = "Wind cannot move craft here: the Harmony mod (HarmonyKSP) is not installed."; Weather.Log(Report); return; }
             try { Report = Patches.Apply(); Weather.Log(Report); }
-            catch (Exception ex) { Report = "Wind cannot move craft: the game's aerodynamics could not be changed (" + ex.GetType().Name + ")."; Weather.Log(Report + " " + ex); }
+            catch (Exception ex) { Trouble = "Wind on craft isn't working"; Report = "Wind cannot move craft: the game's aerodynamics could not be changed (" + ex.GetType().Name + ")."; Weather.Log(Report + " " + ex); }
         }
 
         /// <summary>
@@ -94,7 +96,7 @@ namespace NaturalWeather
                 }
             }
             catch (Exception) { }
-            if (others && !saidOthers) { saidOthers = true; Report = "Another mod puts its own wind into the game's aerodynamics (through ModularFlightIntegrator): this one stands aside, and draws in its own wind only."; Weather.Log(Report); }
+            if (others && !saidOthers) { saidOthers = true; Trouble = "Another mod moves craft with its own wind"; Report = "Another mod puts its own wind into the game's aerodynamics (through ModularFlightIntegrator): this one stands aside, and draws in its own wind only."; Weather.Log(Report); }
             return others;
         }
         static float othersAt = -1f;
@@ -125,6 +127,9 @@ namespace NaturalWeather
             if (module == null || module.part == null) return velocity;
             return velocity - WindOn(module.part, module.part.transform.position);
         }
+
+        /// <summary>Whether wind moves craft in a world's air as things are set.</summary>
+        public static bool Pushes(CelestialBody b) => b != null && b.atmosphere && Weather.On != null && Weather.On && Weather.Push && Trouble.Length == 0 && !OthersPush() && Model.Allowed(b);
 
         static Vector3 WindOn(Part part, Vector3 at)
         {

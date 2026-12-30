@@ -129,6 +129,16 @@ namespace NaturalWeather
             return "the picture's lights for the drops: " + (PlainCopy ? "none, the soft copy a plain one; " : "") + (HeldLights >= 0f ? "held at " + HeldLights.ToString("F1") + " times" : "by the lens's opening, " + LightsAtNight.ToString("F1") + " times at night")
                 + ", at most " + LightsAtMost.ToString("F2") + "; now " + (instance != null ? instance.lights.ToString("F2") : "?");
         }
+        /// <summary>(development build) "lines": the drops on the glass drawn along each line of sight through the lens's opening, as until
+        /// 2026-11-22; "seen": drawn sharp and blurred by the opening (wet.glsl's dropSeen), as built; "" says which.</summary>
+        public static bool DrawnByLines;
+        public static string Drawn(string arg)
+        {
+            string a = (arg ?? "").Trim();
+            if (a == "lines") DrawnByLines = true;
+            else if (a == "seen") DrawnByLines = false;
+            return "the drops on the glass: " + (DrawnByLines ? "along each line of sight through the opening, as until 2026-11-22" : "drawn sharp and blurred by the opening");
+        }
         /// <summary>(development build) how the drops on the glass are drawn: "x y z" as Look has them; "" says them.</summary>
         public static string LookAs(string arg)
         {
@@ -182,7 +192,8 @@ namespace NaturalWeather
         {
             if (instance == null) return "not running";
             if (float.TryParse((arg ?? "").Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float k)) instance.glassT = instance.airTSaid - k;
-            return "the glass " + (instance.glassT - 273.15f).ToString("F1") + " C, the air " + (instance.airTSaid - 273.15f).ToString("F1") + " C, its dew point " + (instance.dewTSaid - 273.15f).ToString("F1") + " C; condensing " + instance.drops.Condense.ToString("F3") + " a second";
+            return "the glass " + (instance.glassT - 273.15f).ToString("F1") + " C, the air " + (instance.airTSaid - 273.15f).ToString("F1") + " C, its dew point " + (instance.dewTSaid - 273.15f).ToString("F1") + " C; condensing " + instance.drops.Condense.ToString("F3") + " a second; the air goes past at "
+                + instance.pastSaid.ToString("F1") + " m/s and is " + (instance.meetsSaid - 273.15f).ToString("F1") + " C where it meets the glass; mist at most " + instance.drops.MistMost.ToString("F2");
         }
         /// <summary>(development build) "off": no water spots where drops dry, as until 2026-11-05; "on": spots.</summary>
         public static string Spots(string arg)
@@ -266,6 +277,8 @@ namespace NaturalWeather
         public static string AnchorSays() => instance == null || double.IsNaN(instance.anchorLat) ? "no anchor" : "anchor at " + instance.anchorLat.ToString("F4") + ", "
             + instance.anchorLon.ToString("F4") + " (" + instance.anchorAlt.ToString("F0") + " m), turned " + (instance.anchorTurn * 180.0 / Math.PI).ToString("F3") + " degrees, carried "
             + instance.carriedEast.ToString("F1") + ", " + instance.carriedNorth.ToString("F1") + " m; moved on " + instance.anchorMoves + " times, laid afresh " + instance.anchorFresh + " times";
+#else
+        const bool DrawnByLines = false;
 #endif
 
         static Shader shader;
@@ -293,6 +306,8 @@ namespace NaturalWeather
         MaterialPropertyBlock glassLeftOut, groundLeftOut;
         // (and what writes the picture's soft copy with its lights raised, for the drops on the glass: both halves left out; Lay)
         MaterialPropertyBlock softOnly;
+        MaterialPropertyBlock seenOnly;         // (the drops on the glass alone, sharp: wet.glsl's dropSeen, 2026-11-22)
+        float seenOpening;                       // (the lens's opening given the shader this frame: nought, the drops drawn as until 2026-11-05)
         float lights;
         static readonly int idLights = Shader.PropertyToID("_WetLights");
         static readonly int idGround = Shader.PropertyToID("_WetGround"), idGlass = Shader.PropertyToID("_WetGlass");
@@ -325,7 +340,10 @@ namespace NaturalWeather
                     string system = Application.platform == RuntimePlatform.WindowsPlayer ? "windows" : Application.platform == RuntimePlatform.LinuxPlayer ? "linux" : "mac";
                     found = Load("clouds-" + system + ".bundle");
                 }
-                if (found != null) foreach (Shader one in found) if (one != null && one.name == "NaturalWeather/Wet" && one.isSupported) shader = one;
+                // (on Windows in a file of its own since 2026-12-27; the clouds' file still holds one of before, taken only where that is missing)
+                Shader[] mine = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11 ? Load("wet-windows.bundle") : null;
+                foreach (Shader[] from in new[] { found, mine })
+                    if (from != null) foreach (Shader one in from) if (one != null && one.name == "NaturalWeather/Wet" && one.isSupported) shader = one;
                 Shader[] own = SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLCore ? Load("drops.bundle") : found;
                 if (own != null) foreach (Shader one in own) if (one != null && one.name == "NaturalWeather/Drops" && one.isSupported) dropShader = one;
                 if (shader == null) why = found == null ? "its shader's file is not there" : "there is no shader for it on " + SystemInfo.graphicsDeviceType + " in this build";
@@ -401,11 +419,69 @@ namespace NaturalWeather
             }
         }
 
+        /// <summary>
+        /// The glass's warmth (2026-11-05, queue item 20's seventh gap, research/lens-drops/understand.md). The camera's glass
+        /// comes to the warmth of the air it meets. Colder than the air's dew point, as when it comes down fast out of the cold
+        /// high air into warm wet air near the ground, water condenses on it: a fog over the whole glass, patchy as the glass
+        /// holds it, which drops running through it clear in lanes; warmer, it dries off. The air cools 6.5 degrees a kilometre
+        /// up to eleven; its dew point 2 a kilometre.
+        ///
+        /// Since 2026-11-30 (issue 2) the glass is with the craft: the camera drawn out to look at it from far off changes its
+        /// view and does not fly there, as the drops have had it since 2026-11-09 (StepDrops). Until then the air was taken
+        /// where the camera stood, and a jump of 15 km in a frame, as the wheel makes it far out, gave the glass that air's
+        /// warmth at once: drawn out of the air and back in, it was 71 degrees colder than the ground, fogged all over within
+        /// seconds, and took some six minutes to warm. A craft that came down from space brought it back as cold.
+        /// And the faster the air goes past, the sooner the glass comes to its warmth, and the warmer that is: air stopped at
+        /// the glass is warmer than the air round about by 4.3e-4 of its speed squared (at 300 m/s, 39 degrees; to no more than
+        /// 57 C, a camera being looked after). How soon: in still air two and a half minutes, as before; in moving air the flow
+        /// over a disc six centimetres across takes or gives 26 W a square metre and degree times the square root of the speed
+        /// (and of how thick the air is), and five millimetres of glass hold 10.5 kJ a square metre and degree: together, 0.37
+        /// times that root more than still air. Under a parachute at 7 m/s, a minute and a quarter (some three degrees behind
+        /// the air it falls through); at 150 m/s, half a minute. Out of the air it keeps the warmth it has. And whatever time
+        /// has gone by since it was last worked out counts, as minutes in the map do, not the frame's alone.
+        /// </summary>
+        void WarmGlass(CelestialBody b, World w, WeatherHere here, Vector3 camPos, double camLat, double camLon, double ut)
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            bool craft = v != null && v.mainBody == b;
+            Vector3d place = craft ? (Vector3d)v.transform.position : (Vector3d)camPos;
+            double gLat = b.GetLatitude(place), gLon = b.GetLongitude(place), gAlt = b.GetAltitude(place);
+            bool near = Model.Distance(w, gLat, gLon, camLat, camLon) < 3000.0;
+            if (!near) here = Model.Here(w, gLat, gLon, ut);
+            float up = Mathf.Min(Mathf.Max(0f, (float)(gAlt - Math.Max(0.0, b.TerrainAltitude(gLat, gLon, true)))), 11000f);
+            float airT = here.Temperature - 0.0065f * up;
+            float dewT = Synoptic.DewPoint(Model.Sample(w, gLat, gLon, ut), here) - 0.002f * up;
+            // (how thick the air is, from the world's own pressure there: not as the game last worked it out for the craft, which
+            // stands still while the craft is on rails)
+            float thick = (float)(b.GetPressure(gAlt) / 101.325) * 288f / Mathf.Max(airT, 100f);
+            bool air = thick > 0.001f;
+            float past = ((craft ? (Vector3)v.srf_velocity : Vector3.zero) - (near ? stepWind : Vector3.zero)).magnitude;
+            if (float.IsNaN(past)) past = 0f;
+            float meets = Mathf.Max(airT, Mathf.Min(airT + 4.3e-4f * past * past, 330f));
+            double passed = ut - glassUt;
+            // (another craft far off, or this one set down there: the glass is as warm as the air there. Not out of the air, where
+            // a craft under warp goes that far in a frame)
+            bool moved = glassBody != b.bodyName || double.IsNaN(passed) || passed < 0.0 || (air && Model.Distance(w, glassLat, glassLon, gLat, gLon) > 15000.0);
+            if (float.IsNaN(glassT) || (moved && air)) glassT = air ? meets : 283.15f;
+            else if (air)
+                glassT += (meets - glassT) * (1f - Mathf.Exp((float)(-Math.Min(passed, 1e5) * (Mathf.Min(thick, 1f) + 0.37f * Mathf.Sqrt(thick * past)) / 150.0)));
+            glassBody = b.bodyName; glassLat = gLat; glassLon = gLon; glassUt = ut;
+#if DEV
+            if (!float.IsNaN(HeldGlassC)) glassT = HeldGlassC + 273.15f;
+#endif
+            airTSaid = airT; dewTSaid = dewT; pastSaid = past; meetsSaid = meets;
+            // (and snow on it melts above freezing, water on it freezes below: Drops, 2026-11-07)
+            drops.GlassC = glassT - 273.15f;
+            // (3 degrees under the dew point fogs the glass in some ten seconds, as a lens brought out of the cold does; 3 over
+            // dries it as fast. A third as fast, filmed 2026-11-05 (glassgaps.py glass), it was too faint to see.)
+            drops.Condense = thick > 0.05f && Weather.Drops ? Mathf.Clamp((dewT - glassT) * 0.03f, -0.2f, 0.2f) : 0f;
+        }
+
         void LateUpdate()
         {
             Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
             CelestialBody b = FlightGlobals.currentMainBody;
-            bool flight = HighLogic.LoadedSceneIsFlight && Weather.FlightReady && cam != null && b != null && !MapView.MapIsEnabled;
+            bool flight = Weather.Outdoors && cam != null && b != null && !MapView.MapIsEnabled && !Keystone.Weather.Indoors;
             bool weather = flight && b.atmosphere && Weather.On && Model.Allowed(b);
             if (!weather) { Ground = Puddles = Glass = 0f; at = double.NaN; Off(); Report = ""; return; }
             Vector3 camPos = cam.transform.position;
@@ -430,30 +506,7 @@ namespace NaturalWeather
             if (!double.IsNaN(at) && ut > at && !elsewhere) Carry(ref Ground, ref Puddles, water, ut - at);
             lat = camLat; lon = camLon; at = ut; rainNow = water;
 
-            // ---- the glass's warmth (2026-11-05, queue item 20's seventh gap, research/lens-drops/understand.md): the camera's
-            // glass comes to the air's warmth in a few minutes (two and a half at the ground, slower in thin air). Colder than
-            // the air's dew point, as when it comes down out of the cold high air into warm wet air near the ground, water
-            // condenses on it: a fog over the whole glass, patchy as the glass holds it, which drops running through it clear
-            // in lanes; warmer, it dries off. The air cools 6.5 degrees a kilometre up to eleven; its dew point 2 a kilometre.
-            {
-                float up = Mathf.Min(Mathf.Max(0f, (float)(alt - Math.Max(0.0, b.TerrainAltitude(camLat, camLon, true)))), 11000f);
-                float airT = here.Temperature - 0.0065f * up;
-                float dewT = Synoptic.DewPoint(Model.Sample(w, camLat, camLon, ut), here) - 0.002f * up;
-                Vessel v = FlightGlobals.ActiveVessel;
-                float thick = v != null ? (float)(v.atmDensity / 1.225) : 1f;
-                float dtGlass = TimeWarp.deltaTime;
-                if (float.IsNaN(glassT) || elsewhere) glassT = airT;
-                else if (thick > 0.001f) glassT += (airT - glassT) * (1f - Mathf.Exp(-dtGlass * Mathf.Min(thick, 1f) / 150f));
-#if DEV
-                if (!float.IsNaN(HeldGlassC)) glassT = HeldGlassC + 273.15f;
-#endif
-                airTSaid = airT; dewTSaid = dewT;
-                // (and snow on it melts above freezing, water on it freezes below: Drops, 2026-11-07)
-                drops.GlassC = glassT - 273.15f;
-                // (3 degrees under the dew point fogs the glass in some ten seconds, as a lens brought out of the cold does; 3 over
-                // dries it as fast. A third as fast, filmed 2026-11-05 (glassgaps.py glass), it was too faint to see.)
-                drops.Condense = thick > 0.05f && Weather.Drops ? Mathf.Clamp((dewT - glassT) * 0.03f, -0.2f, 0.2f) : 0f;
-            }
+            WarmGlass(b, w, here, camPos, camLat, camLon, ut);
 
             // ---- the glass: drops while the camera is out in the rain (under the cloud it falls from, and not inside a craft)
             // (Where there is rain and the low cloud is all but gone, as in a cyclone's eye, where the low cloud is cut to a
@@ -471,7 +524,8 @@ namespace NaturalWeather
 #if DEV
             if (HeldGlass >= 0f) stepRain = HeldGlass;
 #endif
-            stepKeep = outside && Weather.Drops;
+            // (not at the space center: its buildings are there to be clicked)
+            stepKeep = outside && Weather.Drops && HighLogic.LoadedSceneIsFlight;
             if (!stepKeep) drops.Clear();
             stepWind = (Vector3)Keystone.Weather.Wind(b, (Vector3d)camPos, ut);
             Glass = drops.Covered;
@@ -519,6 +573,7 @@ namespace NaturalWeather
         bool followed;
         Vector3 camMoving, camShaken;
         static readonly int idSoft = Shader.PropertyToID("_WetSoft");
+        static readonly int idSeen = Shader.PropertyToID("_WetSeen");
         static readonly int idLook = Shader.PropertyToID("_WetLook");
         static readonly int idDrops = Shader.PropertyToID("_WetDrops"), idDropsSize = Shader.PropertyToID("_WetDropsSize"), idMist = Shader.PropertyToID("_WetMist");
 
@@ -579,8 +634,11 @@ namespace NaturalWeather
 
         // (what the drops' step needs from the frame's work, and the camera as it was last drawn)
         float stepRain, stepSnow, flakesSaid, airSaid, arriving, facingSaid, leeSaid;
-        // (the glass's warmth, kelvin, and the air's and its dew point's where the camera is: queue item 20's seventh gap)
-        float glassT = float.NaN, airTSaid, dewTSaid;
+        // (the glass's warmth, kelvin, and the air's and its dew point's where the craft is, how fast the air goes past and how
+        // warm it is where it meets the glass: queue item 20's seventh gap; and where and when the glass was last worked out)
+        float glassT = float.NaN, airTSaid, dewTSaid, pastSaid, meetsSaid;
+        double glassLat, glassLon, glassUt = double.NaN;
+        string glassBody = "";
         bool stepKeep;
         Vector3 stepWind;
         int steppedFrame = -1;
@@ -841,7 +899,8 @@ namespace NaturalWeather
             if (HeldOpening >= 0f) shownOpening = HeldOpening;
 #endif
             material.SetVector("_WetSun", new Vector4(light.x, light.y, sunStrong, shownOpening));
-            material.SetVector(idLook, new Vector4(Look.x, Look.y, Look.z, 1f));
+            material.SetVector(idLook, new Vector4(Look.x, Look.y, Look.z, DrawnByLines ? 2f : 1f));
+            seenOpening = shownOpening;
             // (the picture's lights for the drops: see LightsAtNight)
             float day2 = OpenInDay * OpenInDay;
             lights = LightsAtNight * Mathf.Clamp01((shownOpening * shownOpening - day2) / Mathf.Max(LightsFullAt * LightsFullAt - day2, 1e-3f));
@@ -858,6 +917,12 @@ namespace NaturalWeather
                 softOnly.SetTexture(idSoft, Texture2D.blackTexture);
             }
             softOnly.SetVector(idLights, new Vector4(lights, 1f, LightsAtMost, 0f));
+            if (seenOnly == null)
+            {
+                seenOnly = new MaterialPropertyBlock();
+                seenOnly.SetVector(idGround, Vector4.zero);
+                seenOnly.SetVector(idHere, new Vector4(0f, 0f, 2f, 0f));
+            }
             // (one camera, the sky not yet drawn when the ground's pass runs: the frame before's picture, where it was kept then
             // by this camera at this size, or earlier in this frame by a render of it before this one. Kept only while there
             // are pools to mirror it, which takes standing water and the depth picture: on damp ground alone, in a drizzle or
@@ -925,7 +990,9 @@ namespace NaturalWeather
             if (ground > 0.01f) Lay(groundPass, glassLeftOut);
             // (the glass's from the copy just kept, where one was: the drops are drawn into their own picture, so the camera's is
             // as it was then)
-            if (glass > 0.5f) Lay(pass, groundLeftOut, keep ? last : null, dropsDrawn ? cam : null);
+            // (the soft copy of the picture is made for the mist and the dried spots as for the drops, from 2026-11-30: wet.glsl
+            // reads the light they spread wide from it)
+            if (glass > 0.5f) Lay(pass, groundLeftOut, keep ? last : null, dropsDrawn || drops.Misted || drops.Filmed ? cam : null, dropsDrawn);
             // (and where the drops were drawn but the glass is not laid, the camera's own picture drawn into again after this:
             // left on the drops' picture, whatever followed in the frame went into it. The frame the camera comes out of the sea
             // with the ground wet and no rain, the review of 2026-10-28)
@@ -992,12 +1059,14 @@ namespace NaturalWeather
         }
 
         /// <summary>The picture so far copied (or the copy of it already made, given), and the shader laid over it with one of its halves left out.
-        /// With `soft` (the camera, while there are drops on the glass), a copy at half its size besides, with its smaller copies:
-        /// for wet.glsl to read the scene through the water as smoothed as the lens's opening smears it (2026-11-09), and to light
-        /// the snow from (2026-11-07): what lies behind a flake and round it, spread wide and smooth, the lamps in it.
+        /// With `soft` (the camera, while there are drops, mist or dried spots on the glass), a copy at half its size besides, with
+        /// its smaller copies: for wet.glsl to read the scene through the water as smoothed as the lens's opening smears it
+        /// (2026-11-09), to light the snow from (2026-11-07): what lies behind a flake and round it, spread wide and smooth, the
+        /// lamps in it; and to read the light the mist spreads wide (2026-11-30). With `seen`, there are drops on the glass, and
+        /// their own picture is made too (below).
         /// (Twelve points read about each pixel from the full picture lit the flakes as the scene behind them, a little dimmer, and
         /// at night over the lamp-lit pad they were grey blots, like dirt on the glass: recordings/2026-11-07-pc/snow-set2-d3d.)</summary>
-        void Lay(CommandBuffer into, MaterialPropertyBlock leftOut, RenderTexture copied = null, Camera soft = null)
+        void Lay(CommandBuffer into, MaterialPropertyBlock leftOut, RenderTexture copied = null, Camera soft = null, bool seen = false)
         {
             if (copied != null) into.SetGlobalTexture(idScene, copied);
             else
@@ -1024,8 +1093,23 @@ namespace NaturalWeather
                 else if (copied != null) into.Blit(copied, idSoft); else into.Blit(idScene, idSoft);
             }
             else into.SetGlobalTexture(idSoft, Texture2D.blackTexture);
+            // (and the drops on the glass as each point of it shows them, sharp, for the pass to blur by the lens's opening, since
+            // 2026-11-22: wet.glsl's dropSeen and "the drops on the glass". Half the picture's size, with its smaller copies, made
+            // after the soft copy, which it reads. Not with the drops drawn as before, along each line of sight: DrawnByLines, or
+            // the opening "old".)
+            bool seenDrawn = seen && soft != null && seenOnly != null && !DrawnByLines && seenOpening > 0f;
+            if (seenDrawn)
+            {
+                RenderTextureDescriptor halfSeen = new RenderTextureDescriptor(Mathf.Max(16, soft.pixelWidth / 2), Mathf.Max(16, soft.pixelHeight / 2), RenderTextureFormat.ARGBHalf, 0)
+                { useMipMap = true, autoGenerateMips = true, sRGB = false };
+                into.GetTemporaryRT(idSeen, halfSeen, FilterMode.Trilinear);
+                into.SetRenderTarget(idSeen);
+                into.DrawMesh(sheet, Matrix4x4.identity, material, 0, 0, seenOnly);
+            }
+            else into.SetGlobalTexture(idSeen, Texture2D.blackTexture);
             into.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
             into.DrawMesh(sheet, Matrix4x4.identity, material, 0, 0, leftOut);
+            if (seenDrawn) into.ReleaseTemporaryRT(idSeen);
             if (soft != null) into.ReleaseTemporaryRT(idSoft);
             if (copied == null) into.ReleaseTemporaryRT(idScene);
         }
