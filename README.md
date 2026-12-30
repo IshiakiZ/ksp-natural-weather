@@ -8,11 +8,11 @@ Clouds, wind, rain, snow, storms and hurricanes.
 
 ![Weather in the game](src/NaturalWeather/img/natural-weather-tour.jpg)
 
-*Filmed with the 0.9.0 pre-release. All eight of my mods are on, with Scatterer, EVE and TUFX.*
+*Filmed with the 0.9.0 pre-release and all eight of my mods on, with Scatterer, EVE and TUFX.*
 
 ## What it does
 
-* Clouds you can fly through, with shadows on the ground. They're all new in 0.9.0.
+* Clouds you can fly through, all new in 0.9.0, with shadows on the ground
 * Wind and gusts that push crafts, parachutes and smoke
 * Rain, snow, hail, fog and ice, with drops on the camera
 * Thunderstorms, with lightning that can hit your craft
@@ -40,7 +40,7 @@ Clouds, wind, rain, snow, storms and hurricanes.
 * KSP 1.12.x
 * [Keystone](https://github.com/IshiakiZ/ksp-keystone)
 * HarmonyKSP, if you want the wind to move crafts
-* For the new clouds in 0.9.0, Windows with DirectX 11. On a Mac or Linux there are none.
+* Windows with DirectX 11 for the new clouds in 0.9.0, since there are none on a Mac or Linux
 
 It goes well with [Natural Light](https://github.com/IshiakiZ/ksp-natural-light), [Natural Ocean](https://github.com/IshiakiZ/ksp-natural-ocean) and [Volumetric Explosions](https://github.com/IshiakiZ/ksp-volumetric-explosions).
 
@@ -54,9 +54,9 @@ Press Alt+K.
 
 ## Good to know
 
-* I can only test on one PC: Windows 11 with an RTX 4080 Super. Tell me how it runs on yours.
-* While its clouds are on, it hides EVE's clouds and blackrack's clouds. Turn its clouds off to see theirs.
-* If you type in a city, its name goes to Open-Meteo every 15 minutes. Nothing is sent if you don't. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+* I can only test on one PC (Windows 11 with an RTX 4080 Super), so tell me how it runs on yours.
+* While its clouds are on, it hides EVE's clouds and blackrack's clouds, so turn its clouds off to see theirs.
+* If you type in a city, its name goes to Open-Meteo every 15 minutes, and nothing is sent if you don't. The weather data is by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
 
 ## Feedback
 
@@ -66,4 +66,4 @@ More in the [wiki](https://github.com/IshiakiZ/ksp-natural-weather/wiki).
 
 ## License
 
-[CC BY 4.0](LICENSE). Use it, change it and share it, as long as you credit Ishiaki and link back here.
+[CC BY 4.0](LICENSE): use it, change it and share it, as long as you credit Ishiaki and link back here.
