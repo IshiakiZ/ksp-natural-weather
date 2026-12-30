@@ -2,7 +2,7 @@
 
 Clouds, wind, rain, snow, storms and hurricanes.
 
-![Flying over clouds](src/NaturalWeather/img/natural-weather-clouds.webp)
+<picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-clouds.avif"><img alt="Flying over clouds" src="src/NaturalWeather/img/natural-weather-clouds.webp"></picture>
 
 **Download:** [0.8.0](https://github.com/IshiakiZ/ksp-natural-weather/releases/latest) · [0.9.0 pre-release](https://github.com/IshiakiZ/ksp-natural-weather/releases/tag/v0.9.0-pre.1) (needs the [Keystone 0.16.0 pre-release](https://github.com/IshiakiZ/ksp-keystone/releases/tag/v0.16.0-pre.1)) · [SpaceDock](https://spacedock.info/mod/4683)
 
@@ -21,11 +21,11 @@ Clouds, wind, rain, snow, storms and hurricanes.
 * A forecast, a go or no go for your launch, and a weather center with maps (Alt+Y)
 * A real city's weather at the space center, if you type one in
 
-![A tornado at the space center](src/NaturalWeather/img/natural-weather-tornado.webp)
+<picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-tornado.avif"><img alt="A tornado at the space center" src="src/NaturalWeather/img/natural-weather-tornado.webp"></picture>
 
 | At sunset | Over a thunderstorm |
 | --- | --- |
-| ![At sunset](src/NaturalWeather/img/natural-weather-sunset.webp) | ![Over a thunderstorm](src/NaturalWeather/img/natural-weather-storm-top.webp) |
+| <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-sunset.avif"><img alt="At sunset" src="src/NaturalWeather/img/natural-weather-sunset.webp"></picture> | <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-storm-top.avif"><img alt="Over a thunderstorm" src="src/NaturalWeather/img/natural-weather-storm-top.webp"></picture> |
 
 ## You need
 
