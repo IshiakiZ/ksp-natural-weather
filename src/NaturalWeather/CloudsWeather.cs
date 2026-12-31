@@ -44,7 +44,7 @@ namespace NaturalWeather
         /// Whether the weather knows all it needs of this world yet. Natural Weather's own reads a coarse map of the world's land
         /// and seas from the game a few dozen places a frame, in the first seconds of the first flight of a session, and until
         /// that is done takes the whole world for land a hundred metres up: a map of the clouds made meanwhile is made again
-        /// when it is. (Any thread.)
+        /// when it is (any thread).
         /// </summary>
         public static bool Settled(CelestialBody body) => !Keystones || !(Keystone.Weather.Provider is Provider) || Provider.Knows(body);
 

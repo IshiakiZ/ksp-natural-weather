@@ -109,10 +109,10 @@ namespace NaturalWeather
                     if (r > 0f && (r < 960f || r > 1060f)) radius = r;
                 }
                 Radius = radius * Planet.transform.lossyScale.x;
-                light = MenuSun(Planet.layer); Eye = MenuEye(Planet.layer);
+                Eye = MenuEye(Planet.layer); light = MenuSun(Planet.layer, Planet.transform.position, Eye);
                 Report = "drawn round " + Planet.name + ", " + Radius.ToString("F1") + " from its middle to the sea, layer " + Planet.layer + "; lit from " + (light != null ? light.name + " (" + light.intensity.ToString("F2") + ")" : "no light found")
                     + ", seen by " + (Eye != null ? Eye.name : "no camera found");
-                Debug.Log("[Natural Weather] the menu's clouds are " + Report);
+                Debug.Log("[Natural Weather] the menu's clouds are " + Report + (Lights.Length > 0 ? " (its lights: " + Lights + ")" : ""));
             }
             if (light != null) ToSun = -light.transform.forward;
             if (Time.realtimeSinceStartup - hidAt > 1f) { hidAt = Time.realtimeSinceStartup; HideEve(); }
@@ -127,14 +127,29 @@ namespace NaturalWeather
             World.Of(body).Guess(ut, Mathf.Asin(Mathf.Clamp(s.y, -1f, 1f)) * Mathf.Rad2Deg * 0.4f, Mathf.Atan2(s.z, s.x) * Mathf.Rad2Deg);
         }
 
-        /// <summary>The menu's sun: the brightest light from afar that lights the planet's layer.</summary>
-        static Light MenuSun(int layer)
+        /// <summary>
+        /// The menu's sun: of the lights from afar that light the planet's layer, the one that puts the most light on the side of it that is seen. (Until 0.9.1 the brightest one: KSP Retooled has a BackLight in
+        /// its menu, as bright as any and behind the planet, and the clouds were seen from their dark side, black in broad daylight: a player, 2026-12-30.)
+        /// </summary>
+        static Light MenuSun(int layer, Vector3 middle, Camera eye)
         {
-            Light best = null;
+            Light best = null; float most = -1f; var all = new System.Text.StringBuilder();
+            Vector3 toEye = eye != null ? (eye.transform.position - middle).normalized : Vector3.zero;
             foreach (Light l in FindObjectsOfType<Light>())
-                if (l != null && l.isActiveAndEnabled && l.type == LightType.Directional && (l.cullingMask & (1 << layer)) != 0 && (best == null || l.intensity > best.intensity)) best = l;
+            {
+                if (l == null || !l.isActiveAndEnabled) continue;
+                bool lights = (l.cullingMask & (1 << layer)) != 0;
+                float strong = l.intensity * Mathf.Max(l.color.r, Mathf.Max(l.color.g, l.color.b)), seen = 0.5f + 0.5f * Vector3.Dot(-l.transform.forward, toEye);
+                all.Append(all.Length > 0 ? ", " : "").Append(l.name).Append(' ').Append(l.type).Append(' ').Append(strong.ToString("F2")).Append(lights ? "" : " (not this one)").Append(" on ").Append((100f * seen).ToString("F0")).Append("% of what is seen");
+                if (!lights || l.type != LightType.Directional) continue;
+                float score = strong * (0.05f + seen);
+                if (score > most) { most = score; best = l; }
+            }
+            Lights = all.ToString();
             return best;
         }
+        /// <summary>The menu's lights, for the log.</summary>
+        static string Lights = "";
 
         /// <summary>The camera the menu's planet is seen by (EVE knows it as the "Landscape Camera").</summary>
         static Camera MenuEye(int layer)

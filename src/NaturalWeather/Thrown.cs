@@ -37,7 +37,7 @@ namespace NaturalWeather
     /// while they settle out onto it. The glass takes the drops it meets (Meet): as many as there are in a cubic metre where it
     /// is, times its area, times how fast they come at its face; fewer of the finest at a slow meeting, which go round the
     /// camera's body with the air instead (a drop of D mm meeting it at u m/s strikes as its Stokes number, 31 D^2 u, over
-    /// that and a half, squared). Drops.Thrown lands them.
+    /// that and a half, squared, Drops.Thrown lands them).
     /// </summary>
     sealed class Thrown
     {

@@ -58,7 +58,7 @@ namespace NaturalWeather
             if (City.Typed.Length > 0 && GUILayout.Button("Clear", GUILayout.Width(60f))) { City.Set(""); typing = null; }
             GUILayout.EndHorizontal();
             if (City.Words.Length > 0) GUILayout.Label(City.Words, Host.Small);
-            GUILayout.Label("<color=#aaaaaa>The city is sent to open-meteo.com. Weather data by Open-Meteo.com, CC BY 4.0.</color>", Host.Small);
+            GUILayout.Label("<color=#aaaaaa>The city is sent to open-meteo.com. The weather data is by Open-Meteo.com (CC BY 4.0).</color>", Host.Small);
         }
 
         public static string Words(WeatherHere h)

@@ -67,7 +67,7 @@ namespace NaturalWeather
     }
 
     /// <summary>
-    /// The weather when it is not left to itself: one chosen on the mod's page (everywhere on every world, eased in), or a
+    /// The weather when it is not left to itself: one chosen on the mod's page (round the craft, eased in: Held), or a
     /// real city's, fetched from online (on Kerbin, round the space centre).
     /// </summary>
     static class Overrides
@@ -86,13 +86,97 @@ namespace NaturalWeather
             return 1f - Noise.Smooth(500000f, 800000f, (float)d);
         }
 
+        /// <summary>Where a chosen weather lies: its middle, and on what world.</summary>
+        sealed class Spot { public string World; public double Lat, Lon; }
+        static volatile Spot spot;
+        /// <summary>How much of the chosen weather there is over the camera, 0 to 1 (on the game's thread).</summary>
+        public static float HeldHere;
+
+        /// <summary>How far from its middle a chosen weather is there in full, m: as far as a cloud four kilometres up can be seen from the ground (69 km on Kerbin). Twice and a half as far out it is gone.</summary>
+        static double Full(World w) => Math.Sqrt(2.0 * w.Radius * 4000.0);
+
+        /// <summary>
+        /// (Since 0.9.1, 2026-12-30.) How much of the chosen weather there is at a place, 0 to 1. It is a stretch of weather round the craft with an uneven edge, about as large as the world's own
+        /// systems, and past that the weather is as it comes. Until then it lay over every world from pole to pole ("it made the entire planet covered in clouds and snowing instead of how it
+        /// naturally would be", a player on that day).
+        /// </summary>
+        public static float Held(World w, double lat, double lon)
+        {
+            float wc = Model.ChosenWeight;
+            if (Model.Chosen <= 0 || wc <= 0.001f) return 0f;
+            Spot s = spot;
+            if (s == null) return wc;
+            if (s.World != w.Name) return 0f;
+            double full = Full(w), d = Model.Distance(w, lat, lon, s.Lat, s.Lon);
+            if (d <= full) return wc;
+            if (d > 3.4 * full) return 0f;
+            d += 0.7 * Math.Min(d - full, full) * Model.Uneven(w, lat, lon);
+            return wc * (1f - Noise.Smooth((float)full, (float)(2.4 * full), (float)d));
+        }
+
+        /// <summary>Whether a chosen weather is on this world at all.</summary>
+        public static bool HeldOn(World w) { Spot s = spot; return s == null || s.World == w.Name; }
+
+        static void Put(string world, double lat, double lon) { spot = new Spot { World = world, Lat = lat, Lon = lon }; }
+
+        /// <summary>
+        /// Every frame, on the game's thread: the chosen weather goes along with a craft that is low enough to be in it, a quarter of its width behind, so that one that stays about its place has it
+        /// lie still. One that has come down somewhere else altogether has it come up there anew. From higher up it stays where it is, and one chosen from orbit comes up under the craft. The
+        /// violent kinds are put beside the space center, whoever asks (Violent), and their sky with them. With picked, it was chosen just now; with begins, a scene has just begun, and it is there from the start.
+        /// </summary>
+        internal static void Follow(bool picked, bool begins)
+        {
+            HeldHere = 0f;
+            int chosen = Model.Chosen;
+            if (chosen <= 0) return;
+            if (!WeatherDriver.Place(out CelestialBody body, out double lat, out double lon, out double high, out float _)) return;
+            if (chosen >= Model.HeldBurst) Put("Kerbin", CentreLat, CentreLon);
+            else if (!body.atmosphere)
+            {
+                CelestialBody home = spot == null ? FlightGlobals.GetHomeBody() : null;
+                if (home != null) Put(home.bodyName, CentreLat, CentreLon);
+            }
+            else
+            {
+                Spot s = spot;
+                if (s == null || picked || begins) Put(body.bodyName, lat, lon);
+                else if (high < 0.35 * body.atmosphereDepth)
+                {
+                    World w = World.Of(body);
+                    double full = Full(w), d = s.World == body.bodyName ? Model.Distance(w, lat, lon, s.Lat, s.Lon) : double.MaxValue, leash = 0.25 * full;
+                    if (d > 2.4 * full)
+                    {
+                        Put(body.bodyName, lat, lon);
+#if DEV
+                        if (Probe.Hold < 0)
+#endif
+                        Model.ChosenWeight = 0f;
+                    }
+                    else if (d > leash)
+                    {
+                        // (along the shortest way over the ground, to where the leash is just taut)
+                        Vector3d to = Way(lat, lon), at = Way(s.Lat, s.Lon) + (to - Way(s.Lat, s.Lon)) * ((d - leash) / d);
+                        at = at.normalized;
+                        Put(body.bodyName, Math.Asin(Math.Max(-1.0, Math.Min(1.0, at.z))) * 180.0 / Math.PI, Math.Atan2(at.y, at.x) * 180.0 / Math.PI);
+                    }
+                }
+            }
+            if (body.atmosphere) HeldHere = Held(World.Of(body), lat, lon);
+        }
+
+        static Vector3d Way(double lat, double lon)
+        {
+            double a = lat * Math.PI / 180.0, b = lon * Math.PI / 180.0;
+            return new Vector3d(Math.Cos(a) * Math.Cos(b), Math.Cos(a) * Math.Sin(b), Math.Sin(a));
+        }
+
         /// <summary>The large fields, moved towards what was chosen, or what the city has. (A chosen weather without storms in it
         /// damps the rising air: over the equator's rain belt, where the air rises by day and night since 2026-10-18, a held cloudy
         /// or overcast sky was a thunderstorm.)</summary>
         public static void Apply(World w, double lat, double lon, ref Base b)
         {
             int chosen = Model.Chosen;
-            float wc = Model.ChosenWeight;
+            float wc = b.Held = Held(w, lat, lon);
             if (chosen > 0 && wc > 0.001f)
             {
                 b.Overridden = true;

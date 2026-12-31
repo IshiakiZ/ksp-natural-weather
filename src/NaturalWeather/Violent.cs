@@ -74,7 +74,7 @@ namespace NaturalWeather
 
     /// <summary>
     /// The violent weather: downbursts, tornadoes and waterspouts (from the storms' own numbers: the same for everyone,
-    /// every time), cyclones and squall lines (from the world's clock), and the wind each makes. Any thread.
+    /// every time), cyclones and squall lines (from the world's clock), and the wind each makes (any thread).
     /// </summary>
     static class Violent
     {
@@ -484,7 +484,7 @@ namespace NaturalWeather
 
         /// <summary>
         /// What a cyclone is at a place: how far inside its weather the place is (0 none, 1 well inside), and of that how much
-        /// is the eye, the eye wall, a spiral band. For the clouds and the rain.
+        /// is the eye, the eye wall, a spiral band (for the clouds and the rain).
         /// </summary>
         public static float CycloneAt(World w, Cyclone c, double lat, double lon, out float eye, out float wall, out float band)
         {
@@ -590,7 +590,7 @@ namespace NaturalWeather
 
         /// <summary>
         /// Where a place stands against a squall line: how far ahead of the row of storms it is (m; behind: less than nothing),
-        /// and how far along the row from its middle. False if it is nowhere near.
+        /// and how far along the row from its middle (false if it is nowhere near).
         /// </summary>
         public static bool SquallAt(World w, Squall q, double lat, double lon, out float ahead, out float along)
         {

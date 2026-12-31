@@ -63,6 +63,25 @@ namespace NaturalWeather
         static float takes = 0.2f;                     // (how long there is between two of them)
         const float Lasts = 330f;
 
+        // (0.9.1: what of the sky over the camera shows through the clouds, dot by dot, out to forty-five degrees from straight up. For the rain: see Covered)
+        static readonly float[] openUp = new float[Dots * Dots];
+        static CelestialBody openBody;
+        static float openAt = -1e9f;
+
+        /// <summary>
+        /// (0.9.1) How much cloud, as it is drawn, stands over the camera the way `way` points (east, north, up): 0 none of it, 1 no sky to be seen. Under nought where that isn't measured: these clouds aren't
+        /// drawn, or nothing has come back from the card for some seconds. `lean`: how far from straight up it is looked at most, as a share of forty-five degrees.
+        /// </summary>
+        public static float Covered(CelestialBody body, Vector3 way, float lean)
+        {
+            if (body == null || openBody != body || !Clouds.Drawing || Time.time - openAt > 5f || Time.time < openAt) return -1f;
+            float up = Mathf.Max(way.z, 1e-3f), x = way.x / up, y = way.y / up, most = Mathf.Max(Mathf.Abs(x), Mathf.Abs(y));
+            if (most > lean) { x *= lean / most; y *= lean / most; }
+            float u = Mathf.Clamp((0.5f * x + 0.5f) * Dots - 0.5f, 0f, Dots - 1.001f), v = Mathf.Clamp((0.5f * y + 0.5f) * Dots - 0.5f, 0f, Dots - 1.001f);
+            int i = (int)u, j = (int)v; u -= i; v -= j;
+            return 1f - Mathf.Lerp(Mathf.Lerp(openUp[j * Dots + i], openUp[j * Dots + i + 1], u), Mathf.Lerp(openUp[(j + 1) * Dots + i], openUp[(j + 1) * Dots + i + 1], u), v);
+        }
+
         static RenderTexture Picture(int wide, RenderTextureFormat f, string name)
         {
             var t = new RenderTexture(wide, Dots, 0, f, RenderTextureReadWrite.Linear) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Natural Weather: the clouds all round, " + name };
@@ -138,11 +157,13 @@ namespace NaturalWeather
                     {
                         Color c = read.Pixel(j * Dots * Sides + s * Dots + i);
                         if (float.IsNaN(c.r + c.g + c.b + c.a) || float.IsInfinity(c.r + c.g + c.b + c.a)) continue;
+                        if (s == 0) openUp[j * Dots + i] = Mathf.Clamp01(c.a);
                         float x = (i + 0.5f) / Dots * 2f - 1f, y = (j + 0.5f) / Dots * 2f - 1f, w = 1f / Mathf.Pow(1f + x * x + y * y, 1.5f);
                         int way = 4 * s + (i >= Dots / 2 ? 1 : 0) + (j >= Dots / 2 ? 2 : 0);
                         sum[way] += new Color(Mathf.Clamp(c.r, 0f, 8f), Mathf.Clamp(c.g, 0f, 8f), Mathf.Clamp(c.b, 0f, 8f), Mathf.Clamp01(c.a)) * w; by[way] += w;
                     }
             for (int w = 0; w < Ways; w++) { if (by[w] <= 0f) return; p.Light[w] = sum[w] / by[w]; }
+            openBody = p.Body; openAt = Time.time;
 
             // (one is kept for every so many metres of the way, more the higher up, or every half minute; the place after it holds the newest)
             Place last = keptAt >= 0 ? kept[keptAt] : null;
@@ -215,7 +236,7 @@ namespace NaturalWeather
             if (find != null) UnityEngine.Object.Destroy(find);
             if (lit != null) UnityEngine.Object.Destroy(lit);
             if (read != null) { read.Free(); read = null; }
-            find = lit = null; making = null; newest = null; keptAt = -1; side = 0;
+            find = lit = null; making = null; newest = null; keptAt = -1; side = 0; openBody = null;
             Array.Clear(kept, 0, kept.Length); Array.Clear(drawn, 0, drawn.Length);
         }
 

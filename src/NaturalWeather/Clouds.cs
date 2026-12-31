@@ -297,8 +297,8 @@ namespace NaturalWeather
         /// light the air adds, y how strongly it dims and veils the cloud behind it (1 the air as it is, 0 none).</summary>
         public static Vector2 HazeAir2 = new Vector2(1f, 1f);
         /// <summary>How much of the sky's own colour the second form's sky light on its clouds keeps, the rest a white as strong as
-        /// it (the shader's _CloudAirHigh.w): 0.7, his tint (his skylightTintMultiplier). (Development builds: Clouds.Light2
-        /// "skyt=0.7".)</summary>
+        /// it (the shader's _CloudAirHigh.w): 0.7, his tint (his skylightTintMultiplier) (development builds: Clouds.Light2
+        /// "skyt=0.7").</summary>
         public static float SkyTint2 = 0.7f;
         /// <summary>The first form's sun above the air, as a colour (the shader's _CloudSunTint): its red, green and blue, a little
         /// warm. (Development builds: Clouds.Light2 "sun1g=0.985 sun1b=0.96".)</summary>
@@ -334,8 +334,8 @@ namespace NaturalWeather
         /// (TODO item 16), Blackrack's: at the deck_above view our weather has stratus over 998-1487 m, his 1750-3450 m, and
         /// the shader's deck (its domes, its billows' depth, its light) was fitted on his heights. The weather itself keeps its
         /// decks 300 to 600 m deep, as real stratus mostly is, and its base, where rain falls from and a pilot comes out under
-        /// it, is the weather's: the first form draws them so. 0: as the weather has them. (Development builds: Clouds.Light2
-        /// "deckd=0".)</summary>
+        /// it, is the weather's: the first form draws them so. 0: as the weather has them (development builds: Clouds.Light2
+        /// "deckd=0").</summary>
         public static float DeckDeep2 = 1700f;
         /// <summary>How the second form's light scattered many times falls off into a low deck's top, where the creases between its
         /// lumps lie deeper in the cover than their crowns (clouds.glsl, the second form's light over a sheet's top; the shader's
@@ -384,7 +384,7 @@ namespace NaturalWeather
         /// 512 its light and 1024 its billows as until 2026-11-07 (clouds.glsl, formDeck, deckLight, deckFine); 2048 a sheet's top
         /// lit with the dark edge, as until 2026-11-08 (clouds.glsl, deckTop); 4096 a sheet's billows as deep over its upper
         /// part as below, and 8192 a deep deck's billows twice as fine as a shallow one's, as until 2026-11-08 (clouds.glsl,
-        /// deckDeep, deckWide); added. 0: after the spec.</summary>
+        /// deckDeep, deckWide); added (0: after the spec).</summary>
         public static int SpecOld;
         /// <summary>The second form's anvil (clouds.glsl, cellTwo, its anvil his way; the shader's _CloudAnvil): x, how far in from its
         /// rim its cover is whole, as a share of its last disc's half-width; y, how much of its cover is left where it has been carried
@@ -396,7 +396,7 @@ namespace NaturalWeather
         /// _CloudAnvil.z's hundreds, in tenths). Seen from under it, 2026-11-05, an anvil of his density all through was a bright
         /// white sheet overhead, lit nearly as its top is: some three e-folds of cloud between its underside and the sun, where a
         /// real anvil near its storm holds tens and its underside is grey. Three times by the tower, falling to his own density
-        /// along the trail, which keeps the trail as it was chosen from outside. SpecOld's 32 sets it back.</summary>
+        /// along the trail, which keeps the trail as it was chosen from outside (SpecOld's 32 sets it back).</summary>
         public static float AnvilCore = 3f;
         Vector3d rise;
         Vector4 specNow;
@@ -1249,7 +1249,7 @@ namespace NaturalWeather
 
         /// <summary>
         /// The field of heaps made beforehand, read from its file into a texture of three dimensions with every coarser copy as
-        /// the file has it (the copies' second number is not a mean, so the graphics card may not make them). Once.
+        /// the file has it (the copies' second number is not a mean, so the graphics card may not make them, once).
         /// </summary>
         static void LoadField()
         {
@@ -1302,7 +1302,7 @@ namespace NaturalWeather
         /// The spatiotemporal blue noise the far camera's walk takes its steps' places from (clouds.glsl, blueAt; made by
         /// tools/clouds/stbn.py: 64 squares of 64 by 64 places, eight across and eight up, a byte a place), from PluginData/blue.stbn.
         /// Without the file, each place's own hashed number moved on by the golden ratio from square to square, as the steps were
-        /// placed until 2026-10-26, and a word in the log. Once a game.
+        /// placed until 2026-10-26, and a word in the log (once a game).
         /// </summary>
         static Texture2D blueTable;
         static void LoadBlue()
@@ -1407,7 +1407,7 @@ namespace NaturalWeather
         /// <summary>
         /// The second form's pattern of where its clouds stand (tools/clouds/pattern.py, PluginData/cover.pattern): a square of 1024 that
         /// repeats, four bell-spread numbers a dot, with every coarser copy as the file has it (the shader divides each copy's reading by
-        /// how much that copy has narrowed the spread, measured from the file's own). Once.
+        /// how much that copy has narrowed the spread, measured from the file's own, once).
         /// </summary>
         static void LoadPattern()
         {

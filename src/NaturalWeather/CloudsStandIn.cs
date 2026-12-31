@@ -10,7 +10,7 @@ namespace NaturalWeather
     /// can be tried alone). Mostly fair weather: fields of heaped cloud over most of the world, clear patches, now and then a
     /// grey sheet where the air is wettest, patches of middle cloud, wisps of high cloud, and storms here and there. Worked out
     /// from the place and the clock alone (smooth noise over the sphere, drifting and changing over hours), so the same moment
-    /// always has the same sky. Safe on any thread.
+    /// always has the same sky (Safe on any thread).
     /// </summary>
     static class CloudStandIn
     {

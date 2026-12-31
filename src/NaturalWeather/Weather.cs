@@ -26,7 +26,7 @@ namespace NaturalWeather
     /// </summary>
     static class Weather
     {
-        public const string Version = "0.9.0";
+        public const string Version = "0.9.1";
 
         public static Mod Page;
         public static Toggle On, Push, Tip, Strike, HailBreaks, Icing, Light, Smoke, Rain, Drops, WetGround, LyingSnow, Flashes, Fog, Dust, Devils, UseCity, Doppler, Booms;
@@ -229,6 +229,7 @@ namespace NaturalWeather
         void Awake()
         {
             Instance = this;
+            begins = true;
             Provider.MainThread = System.Threading.Thread.CurrentThread.ManagedThreadId;
             Climate.Given();
             Weather.Setup();
@@ -268,6 +269,9 @@ namespace NaturalWeather
             if (Time.realtimeSinceStartup > statusAt) { statusAt = Time.realtimeSinceStartup + 0.5f; Weather.Status = Describe(); }
         }
 
+        /// <summary>A scene has just begun: a chosen weather is there at once, where the craft is (Overrides.Follow).</summary>
+        internal static bool begins;
+
         /// <summary>A chosen weather brought in, or let go of, a frame's worth.</summary>
         internal static void Ease()
         {
@@ -278,17 +282,19 @@ namespace NaturalWeather
             if (Probe.Hold >= 0) want = -1;
 #endif
             int have = Model.Chosen;
+            bool picked = false, began = begins; begins = false;
             if (want < 0) { }
             else
             {
             float was = Model.ChosenWeight, target;
             if (want == have) target = want != 0 ? 1f : 0f;
             else if (have != 0 && was > 0f) target = 0f;
-            else { Model.Chosen = want; target = want != 0 ? 1f : 0f; }
+            else { Model.Chosen = want; target = want != 0 ? 1f : 0f; picked = true; }
             float now = Mathf.MoveTowards(was, target, Time.unscaledDeltaTime / 45f);
             if (now <= 0f && want == 0) Model.Chosen = 0;
             if (now != was) { Model.ChosenWeight = now; if (now == target) Model.Forget(); }
             }
+            Overrides.Follow(picked, began);
         }
 
         /// <summary>The world the camera or the craft is at.</summary>

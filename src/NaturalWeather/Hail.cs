@@ -117,8 +117,8 @@ namespace NaturalWeather
                 WeatherHere here = Model.Here(w, lat, lon, ut);
                 // (they fall out of the cloud: none above its top)
                 float under = here.Low.Cover > 0.05f ? Noise.Smooth(here.Low.Top, here.Low.Top - 400f, (float)alt) : 1f;
-                hail = here.Hail * under; size = here.HailSize;
-                pellets = here.Rain * here.Pellets * (here.Low.Cover > 0.05f ? Noise.Smooth(here.Low.Top, here.Low.Base, (float)alt) : 1f);
+                hail = here.Hail * under * Rain.Roof; size = here.HailSize;
+                pellets = here.Rain * here.Pellets * (here.Low.Cover > 0.05f ? Noise.Smooth(here.Low.Top, here.Low.Base, (float)alt) : 1f) * Rain.Roof;
                 Provider.Axes(body, camPos, out Vector3d e, out Vector3d n, out Vector3d u);
                 down = -(Vector3)u;
                 Column col = Model.ColumnAt(w, lat, lon, ut);

@@ -81,7 +81,7 @@ namespace NaturalWeather
             try { return KSP.Localization.Localizer.Format(s); } catch (Exception) { return s; }
         }
 
-        /// <summary>The rules, at a place and time. May run on any thread.</summary>
+        /// <summary>The rules, at a place and time (May run on any thread).</summary>
         public static Verdict Judge(World w, double lat, double lon, double ut)
         {
             var v = new Verdict();

@@ -4,7 +4,7 @@ Adds real weather to KSP, so you get clouds, wind, rain, snow, storms and hurric
 
 <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-clouds.avif"><img alt="Flying over clouds" src="src/NaturalWeather/img/natural-weather-clouds.webp"></picture>
 
-**Download:** [0.9.0 (pre-release)](https://github.com/IshiakiZ/ksp-natural-weather/releases/latest) (needs [Keystone 0.16.0](https://github.com/IshiakiZ/ksp-keystone/releases/latest)) · [SpaceDock](https://spacedock.info/mod/4683)
+**Download:** [0.9.1 (pre-release)](https://github.com/IshiakiZ/ksp-natural-weather/releases/latest) (needs [Keystone 0.16.0](https://github.com/IshiakiZ/ksp-keystone/releases/latest)) · [SpaceDock](https://spacedock.info/mod/4683)
 
 ![Weather in the game](src/NaturalWeather/img/natural-weather-tour.jpg)
 
@@ -19,6 +19,7 @@ Adds real weather to KSP, so you get clouds, wind, rain, snow, storms and hurric
 * There are tornadoes, waterspouts, squall lines and hurricanes
 * Duna has dust storms, Eve has clouds and Jool has winds
 * You get a forecast, a go or no go for your launch, and a weather center with maps (Alt+Y)
+* You can pick the weather yourself, and it only changes around your craft (about 70 km out on Kerbin)
 * If you type in a real city, the space center gets that city's weather
 
 <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-tornado.avif"><img alt="A tornado at the space center" src="src/NaturalWeather/img/natural-weather-tornado.webp"></picture>

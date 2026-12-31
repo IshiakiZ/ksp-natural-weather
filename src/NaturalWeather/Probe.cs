@@ -167,7 +167,7 @@ namespace NaturalWeather
 
         /// <summary>
         /// Where the held hurricane's middle stands, for a picture: "east north" in metres from the space centre, and
-        /// optionally how strong (0 to 1); "off" lets it go to and fro again. (Hold it with Choose 17 first.)
+        /// optionally how strong (0 to 1); "off" lets it go to and fro again (Hold it with Choose 17 first).
         /// </summary>
         public static string Eye(string arg)
         {
@@ -184,7 +184,7 @@ namespace NaturalWeather
 
         /// <summary>
         /// Where the held squall line's row of storms stands, for a picture: metres east of the space centre (it comes
-        /// from the east, moving west), and optionally how strong; "off" lets it come on again. (Hold it with Choose 18 first.)
+        /// from the east, moving west), and optionally how strong; "off" lets it come on again (Hold it with Choose 18 first).
         /// </summary>
         public static string Row(string arg)
         {
@@ -203,7 +203,7 @@ namespace NaturalWeather
         /// One storm held where it is put, for a picture: "km heading" from where the camera's craft is now (heading in degrees
         /// from north, or "upwind": against the wind high up, so that its anvil is blown over the craft), and optionally how
         /// strong (0 to 1, by default 0.9) and how far through its life (0 to 1, by default 0.5, its prime). Grown there as a
-        /// storm of the weather's own would be, and still; "off" lets it go. (Model.HeldCells.)
+        /// storm of the weather's own would be, and still; "off" lets it go (Model.HeldCells).
         /// </summary>
         public static string Cell(string arg)
         {
@@ -457,9 +457,13 @@ namespace NaturalWeather
             int n = int.Parse(arg.Trim());
             Hold = n;
             Model.Chosen = Math.Max(0, n); Model.ChosenWeight = n > 0 ? 1f : 0f;
+            Overrides.Follow(n > 0, false);
             Model.Forget(); Launch.Again(); Wet.Forget();
             return n >= 0 ? "held: " + Model.Choices[Math.Max(0, n)] : "let go";
         }
+
+        /// <summary>(0.9.1) The rain at the camera: what the weather says falls there, what of it at its height, the cloud found over it, and what is left.</summary>
+        public static string Roofs() => "the weather " + Rain.Said.ToString("F2") + ", at this height x" + Rain.By.ToString("F2") + ", cloud over it " + Rain.Over.ToString("F2") + ", so x" + Rain.Roof.ToString("F2") + " = " + (Rain.Said * Rain.By * Rain.Roof).ToString("F2") + " | " + CloudsRound.Says();
 
         public static string Here()
         {

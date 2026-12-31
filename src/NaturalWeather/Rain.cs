@@ -243,7 +243,8 @@ namespace NaturalWeather
                 double ut = Planetarium.GetUniversalTime();
                 WeatherHere here = Model.Here(w, lat, lon, ut);
                 // (rain falls from the cloud's base: above it there is none to see, and none at all above the cloud)
-                float under = here.Low.Cover > 0.05f ? Noise.Smooth(here.Low.Top, here.Low.Base, (float)alt) : 1f;
+                // (with no low cloud to speak of, from the middle one: until 0.9.1 it rained at every height there)
+                float under = here.Low.Cover > 0.05f ? Noise.Smooth(here.Low.Top, here.Low.Base, (float)alt) : here.Middle.Cover > 0.05f ? Noise.Smooth(here.Middle.Top, here.Middle.Base, (float)alt) : 1f;
                 rain = here.Rain * under; snow = here.Snow; pellets = here.Pellets; glaze = here.Freezing;
                 // (dust blows along the ground: thickest low down, none above the storm's top)
                 if (Weather.Dust) dust = here.Dust * Noise.Smooth(here.Low.Kind == CloudKind.Dust ? here.Low.Top : (float)Math.Max(0.0, alt) + 1f, Math.Max(0f, here.Low.Base), (float)alt);
@@ -257,6 +258,16 @@ namespace NaturalWeather
                 // (all of the wind but the gusts: a storm's rising and sinking air, a downburst's, a tornado's among it)
                 Vector3 m = Provider.Local(w, lat, lon, alt, agl, ut, false);
                 wind = (Vector3)(e * m.x + n * m.y + u * m.z);
+                // (0.9.1) The weather says how hard it rains on the ground at a place, and the clouds that are drawn have walls and gaps: in the clear air beside a storm, up to the height of its top, and through
+                // the holes of a broken sky it went on raining with nothing over the camera (the owner, 2026-12-30). So a cloud is looked for up the way the drops come from, against the wind, in what is measured
+                // of the clouds round the camera: rain blown out from under a cloud's edge is there as before. Higher than the cloud's base only what stands nearly straight over the camera counts, or the wall of
+                // a storm beside it rained on it out of a blue sky.
+                float falls = Mathf.Lerp(Mathf.Lerp(4.5f, 8.5f, Mathf.Clamp01(rain * 1.4f)), 1.1f, snow), over = CloudsRound.Covered(body, new Vector3(-m.x, -m.y, Mathf.Max(falls - m.z, 1f)),
+                    Mathf.Lerp(0.3f, 0.85f, Noise.Smooth(here.Low.Base + 200f, here.Low.Base - 200f, (float)alt)));
+                float roof = over < 0f ? 1f : Noise.Smooth(0.25f, 0.65f, over);
+                Roof = over < 0f ? 1f : Mathf.Lerp(Roof, roof, 1f - Mathf.Exp(-Time.deltaTime / 0.7f));
+                Over = over; Said = here.Rain; By = under;
+                rain *= Roof;
                 Vector3 g = Gusts.At(col, lat, lon, alt, agl, ut);
                 gustNow = new Vector3(m.x + g.x, m.y + g.y, agl);
             }
@@ -304,6 +315,11 @@ namespace NaturalWeather
             Airflow(ship, cam);
             Report = rain > 0.01f ? (glaze > 0.5f ? "Freezing rain" : pellets > 0.5f ? "Ice pellets falling" : snow > 0.5f ? "Snowing" : "Raining") + " here" + (lit.Count > 0 ? ", in the light of " + lit.Count + (lit.Count == 1 ? " lamp" : " lamps") : "") + "." : dust > 0.05f ? "Dust blowing here." : "";
         }
+
+        /// <summary>(0.9.1) What of the weather's rain comes down where the camera is, by the clouds as they are drawn over it, 0 to 1; 1 where that isn't known.</summary>
+        internal static float Roof = 1f;
+        // (for the development build: the cloud found over the camera, what the weather says falls there, and what of it is left at the camera's height)
+        internal static float Over = -1f, Said, By = 1f;
 
         float flakeSizeSet = 1f;
 

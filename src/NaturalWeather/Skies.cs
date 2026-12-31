@@ -598,7 +598,7 @@ namespace NaturalWeather
         // each eighth of the way, where on it any cloud can be. The walk is then a quarter of what it was.)
         const int Near = 384, Patches = 128, Block = 8, Slots = 160;        // (the last: skies.glsl's SPAN)
         /// <summary>How much of a slot's chance of being full is its neighbourhood's (skies.glsl, slots): the most of it, but little in a sky chosen by name, which is to be that sky wherever one stands.</summary>
-        static float Together => Mathf.Lerp(0.7f, 0.2f, Model.Chosen != 0 ? Model.ChosenWeight : 0f);
+        static float Together => Mathf.Lerp(0.7f, 0.2f, Overrides.HeldHere);
         const float ListsTo = 90000f;                                      // (how far from the camera the lists of near clouds hold, m: farther off a place looks up its own slots)
         const float NearSmall = 10000f;                                     // (how far from the camera the map's dots begin to grow, m)
         static Material tables, scout;
@@ -693,7 +693,7 @@ namespace NaturalWeather
 
         /// <summary>This frame's part of the map told where it lies: the camera (from the planet's middle, its axes), the planet's axes in the scene, the
         /// sun's way in the planet's axes, how high the camera is and how high the highest cloud (m); all of it at once where the last one no longer
-        /// holds. After Around.</summary>
+        /// holds (after Around).</summary>
         public static void ShadeFrom(string body, Vector3d camFixed, Vector3d fx, Vector3d fy, Vector3d fz, Vector3d sunFixed, double alt, double top, bool whole)
         {
             shadeCam = camFixed; shadeFx = fx; shadeFy = fy; shadeFz = fz;
@@ -913,7 +913,7 @@ namespace NaturalWeather
         }
 
         /// <summary>How hard it rains on the ground under a storm as it is drawn, 0 to 1 as the weather has it (1: 50 mm an hour), at a place `east` and `north` metres from its middle; `aloft`
-        /// the wind up there. Under nought where that is not known: these clouds are not drawn, or not read yet. Any thread.</summary>
+        /// the wind up there. Under nought where that is not known: these clouds are not drawn, or not read yet (any thread).</summary>
         public static float RainUnder(WeatherCell c, double east, double north, Vector2 aloft)
         {
             float[][] f = feet;
@@ -931,7 +931,7 @@ namespace NaturalWeather
         static float SquareOf(int moment) { float own = kindAlone[Moment(moment)]; return own > 0f ? own : 1f; }
 
         /// <summary>How a storm lies over the ground as it is drawn: the way its rain and its anvil go from its foot (a unit: east, north), how wide its own square is (m), and how far along that
-        /// way the middle of its hardest rain comes down (m). Its updraught and its dry base stand on the other side. Any thread.</summary>
+        /// way the middle of its hardest rain comes down (m). Its updraught and its dry base stand on the other side (any thread).</summary>
         public static void Lies(WeatherCell c, Vector2 aloft, out Vector2 way, out float size, out float rain)
         {
             Stood s = StoodAs(c, aloft);

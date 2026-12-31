@@ -504,7 +504,7 @@ namespace NaturalWeather
             // third of that as snow, heavy snow some 2.5 to 5 mm of water an hour)
             float snowWater = 50f * 0.33f * here.Rain * here.Rain * Mathf.Clamp01(here.Snow);
             if (!double.IsNaN(at) && ut > at && !elsewhere) Carry(ref Ground, ref Puddles, water, ut - at);
-            lat = camLat; lon = camLon; at = ut; rainNow = water;
+            lat = camLat; lon = camLon; at = ut; rainNow = water * Rain.Roof;      // (0.9.1: the drops only where a cloud that is drawn stands over the camera; the ground under it stays as wet as the weather has it)
 
             WarmGlass(b, w, here, camPos, camLat, camLon, ut);
 
@@ -587,8 +587,8 @@ namespace NaturalWeather
 
         /// <summary>
         /// How far a place stands above the water there, m (below nought: under it). The water is Natural Ocean's, waves and
-        /// all, where that mod is installed (looked up by name: this mod does not need it); else the sea's own level. No sea:
-        /// infinitely far.
+        /// all, where that mod is installed (looked up by name: this mod does not need it); else the sea's own level (no sea:
+        /// infinitely far).
         /// </summary>
         static bool keystoneWater = true;
         static bool KeystoneWater(Vector3d at, out float height)

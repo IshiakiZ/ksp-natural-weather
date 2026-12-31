@@ -75,7 +75,7 @@ namespace NaturalWeather
         /// <summary>
         /// Whether another mod has put its own wind into the game's drag sums, through ModularFlightIntegrator (the Kerbal Weather
         /// Project, Advanced Atmosphere Tools, CPWE): then ours stands aside altogether, wings and all, so that no craft feels two
-        /// winds. Looked at every few seconds.
+        /// winds (looked at every few seconds).
         /// </summary>
         static bool OthersPush()
         {

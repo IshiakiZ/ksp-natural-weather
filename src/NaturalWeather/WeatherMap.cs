@@ -595,7 +595,7 @@ namespace NaturalWeather
             }
         }
 
-        /// <summary>A wind barb: its staff from the place into the wind, a pennant for each 50 knots, a long barb for each 10, a short one for 5; on the left of the wind's way north of the equator, on the right south of it. Calm: a ring.</summary>
+        /// <summary>A wind barb: its staff from the place into the wind, a pennant for each 50 knots, a long barb for each 10, a short one for 5; on the left of the wind's way north of the equator, on the right south of it (Calm: a ring).</summary>
         static void Barb(Canvas c, float x, float y, float east, float north, bool northern, Color colour)
         {
             float kt = Mathf.Sqrt(east * east + north * north) * 1.94384f;

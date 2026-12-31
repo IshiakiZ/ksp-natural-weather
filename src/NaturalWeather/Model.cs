@@ -35,6 +35,7 @@ namespace NaturalWeather
         public float Windy;          // a chosen windy weather: the wind above brought down to the ground, 0 to 1
         public float HeldBreeze;     // a chosen weather's own wind at the ground, m/s: the wind its kind of system blows with (holding it evens out the systems that would have made it)
         public bool Overridden;      // a chosen weather or a city's
+        public float Held;           // how much of a chosen weather there is here, 0 to 1 (Overrides.Held)
         public float Heat;           // how warm the sun has made the ground, lagging the sun (most in the middle of the afternoon), 0 to 1
         public float Stab;           // how stable the lowest air is under the lid of sinking air above it, 0 (rising: heaps) to 1 (a strong lid: a deck of cloud under it)
         public float Usual;          // how much of the usual sky's own low and middle cloud there is (1; a chosen clear sky or dust storm: none)
@@ -402,6 +403,10 @@ namespace NaturalWeather
 
         /// <summary>Whether a weather with storms in it is held (a storm, a hailstorm): then even a world that has none of its own has them.</summary>
         static bool StormsHeld => Chosen == 6 || Chosen == 13 || Chosen == HeldBurst || Chosen == HeldTornado || Chosen == HeldSquall;
+        static bool StormsHeldOn(World w) => StormsHeld && Overrides.HeldOn(w);
+
+        /// <summary>How far in or out the edge of a chosen weather lies at a place, about -1 to 1 (Overrides.Held).</summary>
+        internal static float Uneven(World w, double lat, double lon) => Mathf.Clamp(1.5f * Pattern(w, lat, lon, 0.0, 0.11 * w.Radius, 613u, 0f, 3, 0f), -1f, 1f);
 
         /// <summary>
         /// (Development build, for pictures: Probe.Cell.) One storm held where it was put, as strong and as far through its life
@@ -446,7 +451,7 @@ namespace NaturalWeather
         /// <summary>The storms and showers within `radius` metres of a place.</summary>
         public static int Cells(World w, double lat, double lon, double radius, double ut, List<WeatherCell> into)
         {
-            if (w.Climate.Storms <= 0f && !StormsHeld) return HeldCells(w, lat, lon, radius, ut, into);
+            if (w.Climate.Storms <= 0f && !StormsHeldOn(w)) return HeldCells(w, lat, lon, radius, ut, into);
             int found = 0;
             double cycle = CellCycle / (Pace <= 0.05f ? 0.05f : Pace);
             for (int lattice = 0; lattice < 2; lattice++)
@@ -485,7 +490,7 @@ namespace NaturalWeather
         /// </summary>
         public static int AllCells(World w, double ut, List<WeatherCell> into)
         {
-            if (w.Climate.Storms <= 0f && !StormsHeld) return HeldCells(w, 0.0, 0.0, Math.PI * w.Radius, ut, into);
+            if (w.Climate.Storms <= 0f && !StormsHeldOn(w)) return HeldCells(w, 0.0, 0.0, Math.PI * w.Radius, ut, into);
             int found = 0;
             double cycle = CellCycle / (Pace <= 0.05f ? 0.05f : Pace);
             double rr = w.Radius / CellBox;
@@ -578,7 +583,7 @@ namespace NaturalWeather
         /// weather at one place is finding the storms about it (some seven hundred boxes of the lattice looked into, and the
         /// weather asked where each storm stands, for every place); here every storm on the world is found once, sorted into
         /// squares of latitude and longitude, and each place looks only into the squares round it. On a world too large for
-        /// that (Jool: a million boxes) each place finds its own, as before. One thread at a time.
+        /// that (Jool: a million boxes) each place finds its own, as before (one thread at a time).
         /// </summary>
         public sealed class Atlas
         {
@@ -600,7 +605,7 @@ namespace NaturalWeather
             {
                 w = world; ut = moment;
                 double rr = w.Radius / CellBox;
-                if (w.Climate.Storms <= 0f && !StormsHeld) { Storms = 0; return; }
+                if (w.Climate.Storms <= 0f && !StormsHeldOn(w)) { Storms = 0; return; }
                 if (rr > 64.0) return;
                 // (squares as wide as a storm can reach: Cells takes those within 25 km and their own radius, or 9 km if that is less)
                 square = Math.Max(1.0, 36000.0 / (w.Radius * Deg));
@@ -1029,14 +1034,14 @@ namespace NaturalWeather
                 here.Low.Cover = Math.Min(0.95f, here.Low.Cover * share);
                 // (a sky the player has asked for by name is that sky wherever they are: a held Fair, or a held Cloudy, stood empty over
                 // the pad where the pad happened to lie between two fields, 2026-12-24)
-                float held = Chosen == 2 || Chosen == 3 ? ChosenWeight : 0f;
+                float held = Chosen == 2 || Chosen == 3 ? b.Held : 0f;
                 if (held > 0f)
                 {
                     float some = share / (1f + share), wanted = Chosen == 2 ? 0.22f + 0.12f * some : 0.50f + 0.20f * some;
                     here.Low.Cover += (wanted - here.Low.Cover) * held;
                 }
                 // (and under held storms the sky storms stand in: heaps by the score, some of them towering; not a deck of pads)
-                if (StormsHeld && ChosenWeight > 0.5f && b.Inst > 0.6f)
+                if (StormsHeld && b.Held > 0.5f && b.Inst > 0.6f)
                 {
                     float some = share / (1f + share);
                     here.Low.Kind = CloudKind.Cumulus; here.Low.Cover = 0.26f + 0.20f * some;
@@ -1054,7 +1059,7 @@ namespace NaturalWeather
             here.Middle.Cover = mid;
             here.Middle.Water = 0.3f * wet;
             // (less of it where the low sky is well filled already; and in a held cloudy sky, whose clouds are the low ones, a bank here and there)
-            float dapple = Dapple(w, lat, lon, ut, ref b) * (1f - 0.6f * Noise.Smooth(0.25f, 0.6f, here.Low.Cover)) * (Chosen == 3 ? 1f - 0.5f * ChosenWeight : 1f);
+            float dapple = Dapple(w, lat, lon, ut, ref b) * (1f - 0.6f * Noise.Smooth(0.25f, 0.6f, here.Low.Cover)) * (Chosen == 3 ? 1f - 0.5f * b.Held : 1f);
             // (higher in the tropics, where the whole of the weather stands higher: some 5 km over the equator, 2.6 km from 35 degrees; the damp
             // air's own at three. Where there is as much of the one as of the other the one's height goes over into the other's: it stepped
             // by almost two kilometres from one dot of the clouds' map to the next until 2026-12-25)
