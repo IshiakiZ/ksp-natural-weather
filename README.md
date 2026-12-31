@@ -58,6 +58,7 @@ Press Alt+K to open its page.
 * I can only test on one PC (Windows 11 with an RTX 4080 Super), so tell me how it runs on yours.
 * While its clouds are on, it hides EVE's clouds and blackrack's clouds, so turn its clouds off if you want to see those.
 * If you type in a city, it sends the city's name to Open-Meteo every 15 minutes, and if you don't, it doesn't send anything. The weather data is by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+* The cloud data for Kerbin is from the [Kerbal Weather Project](https://github.com/cmac994/KerbalWeatherProject) 1.0.7 by cmet24 (MIT).
 
 ## Feedback
 
