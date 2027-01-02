@@ -4,7 +4,7 @@ Adds real weather to KSP, so you get clouds, wind, rain, snow, storms and hurric
 
 <picture><source type="image/avif" srcset="src/NaturalWeather/img/natural-weather-clouds.avif"><img alt="Flying over clouds" src="src/NaturalWeather/img/natural-weather-clouds.webp"></picture>
 
-**Download:** [0.9.1 (pre-release)](https://github.com/IshiakiZ/ksp-natural-weather/releases/latest) (needs [Keystone 0.16.0](https://github.com/IshiakiZ/ksp-keystone/releases/latest)) · [SpaceDock](https://spacedock.info/mod/4683)
+**Download:** [0.9.2 (pre-release)](https://github.com/IshiakiZ/ksp-natural-weather/releases/latest) (needs [Keystone 0.16.0](https://github.com/IshiakiZ/ksp-keystone/releases/latest)) · [SpaceDock](https://spacedock.info/mod/4683)
 
 ![Weather in the game](src/NaturalWeather/img/natural-weather-tour.jpg)
 

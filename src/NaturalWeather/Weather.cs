@@ -26,7 +26,7 @@ namespace NaturalWeather
     /// </summary>
     static class Weather
     {
-        public const string Version = "0.9.1";
+        public const string Version = "0.9.2";
 
         public static Mod Page;
         public static Toggle On, Push, Tip, Strike, HailBreaks, Icing, Light, Smoke, Rain, Drops, WetGround, LyingSnow, Flashes, Fog, Dust, Devils, UseCity, Doppler, Booms;
@@ -157,6 +157,24 @@ namespace NaturalWeather
         /// </summary>
         internal static void Count(string what) { if (counts) try { Counted(Page, what); } catch (Exception) { counts = false; } }
         static bool counts = true;
+
+        /// <summary>(0.9.2) Whether this mod's clouds are in the picture just now, for the same reports (asked for by its name: Keystone has had the word since 0.18).</summary>
+        internal static void Tell(bool drawn)
+        {
+            if (!asked && Page != null)
+            {
+                asked = true;
+                try
+                {
+                    System.Reflection.MethodInfo says = typeof(Mod).GetProperty("Showing")?.GetSetMethod();
+                    if (says != null) showing = (Action<bool?>)Delegate.CreateDelegate(typeof(Action<bool?>), Page, says);
+                }
+                catch (Exception) { }
+            }
+            showing?.Invoke(drawn);
+        }
+        static bool asked;
+        static Action<bool?> showing;
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] static void Counted(Mod page, string what) => page.Happened(what);
 
         public static void Log(string text) => Kit.Log("Natural Weather", text);

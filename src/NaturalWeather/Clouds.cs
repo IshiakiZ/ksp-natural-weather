@@ -2274,6 +2274,7 @@ namespace NaturalWeather
 
         void LateUpdate()
         {
+            Weather.Tell(laidFrame >= Time.frameCount - 1);
             bool waits = SightNow(out Sight now, out sightBy);
             // (for another picture than the last one: let go of that one's camera before it draws again, or what was walked for the map would be
             // laid on the flight's sky for a frame)

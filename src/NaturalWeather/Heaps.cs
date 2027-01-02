@@ -142,6 +142,7 @@ namespace NaturalWeather
         /// <summary>Everything that names the explosions mod: kept apart, in the bodies of methods only, so this mod loads without it.</summary>
         static class Thermals
         {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
             public static void Hooked(bool want, ref bool hooked)
             {
                 if (want == hooked) return;

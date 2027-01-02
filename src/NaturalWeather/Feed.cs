@@ -53,19 +53,26 @@ namespace NaturalWeather
         }
     }
 
-    /// <summary>Everything that names the explosions mod: kept apart, in the bodies of methods only, so this mod loads without it.</summary>
+    /// <summary>
+    /// Everything that names the explosions mod: kept apart, in the bodies of methods only, so this mod loads without it. (0.9.2: and never put into the methods that call them, as
+    /// the game does with short ones while it readies the caller. It looked for that mod then, also where it isn't installed, and wrote an error to the log at every start.)
+    /// </summary>
     static class Hook
     {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void Set() { VolumetricExplosions.Sources.Wind = Wind; }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void Clear()
         {
             var mine = (Func<Vector3d, double, VolumetricExplosions.Sources.Breeze>)Wind;
             if (VolumetricExplosions.Sources.Wind != null && VolumetricExplosions.Sources.Wind.Method == mine.Method) VolumetricExplosions.Sources.Wind = null;
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void SetDamp() { VolumetricExplosions.Sources.Damp = Damp; }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void ClearDamp()
         {
             var mine = (Func<Vector3d, double, float>)Damp;
